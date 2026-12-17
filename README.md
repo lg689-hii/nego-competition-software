@@ -1,6 +1,35 @@
-# Competition Manager
+# Accord · University competition marketplace
 
-Software for running student negotiation and mooting competitions, from registration to results. It replaces the usual mix of Google Forms, spreadsheets, Word rubrics, shared Drive folders, one Zoom link and dozens of hand-written emails.
+Students can discover and register for negotiations, moots and M&A competitions. Each university society can create its own workspace, publish selected events and manage the draw, video rooms, judging and results. The same deployment can serve several societies.
+
+## Run Accord
+
+Use Node 24 and Python 3.12. From the repository root run
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+npm ci
+npm run build
+npm test
+npm start
+```
+
+Open http://127.0.0.1:3000. The local Worker serves the UI, video signalling and room operations. FastAPI listens on loopback port 3100. For frontend development run `npm run dev` in another terminal with the API running. The built UI is served from `dist`. Rebuild after UI changes. Use a single application process with persistent local storage.
+
+## Start here
+
+- Select **Host a competition** to create a private workspace with your first event. **Review slots** lets you adjust the initial time. Choose **List competition**, add eligibility details, and decide whether to open registration. **Manage listing** lets you update or remove it.
+- Students can search by host or event, filter by format and attendance, save bookmarks on their device, and register from a listing. Share the public listing URL with students. Keep personalised pack links private.
+- Select **Open demo workspace** in the local directory to try a populated competition. Sample cards appear only in an empty local directory. Local accounts use synthetic data and skip email verification.
+- See the [organiser guide](docs/PILOT.md) and [Cloudflare deployment guide](docs/CLOUDFLARE.md) for private staff links, hosted verification and deployment requirements. Use a fresh data store and encryption key for hosted use.
+
+## Try a meeting
+
+In **Live control**, click **Join meeting**. For a group test, open assigned competitors’ personal links in separate browser profiles and join the same match. A judge or organiser can admit participants. Open **Chat** and choose **Everyone** or **My team**. See the [meeting guide](docs/PILOT.md#run-a-negotiation) and [Cloudflare deployment guide](docs/CLOUDFLARE.md).
+
+With a local sample server running, Python Playwright installed and Chromium on PATH, run `npm run test:browser` in another terminal. It exercises host sign-up, mobile registration, listing removal, organiser workflows, and a four-person meeting using simulated devices. It creates local test accounts and events, so use a separate development store.
 
 ## The problem
 
@@ -25,8 +54,10 @@ University law societies run negotiation and mooting competitions every term, of
 | Judges | Pools, slot sign-up, conflict checks, allocation, automatic judge packs, replacement flow |
 | Scoring | A configurable rubric, mobile score sheets, blind scoring, a missing-score tracker, automatic totals |
 | Live ops | Control panel for each slot, incident log, one-click change notices |
-| Email | Merge templates, preview and approve before sending, sent from the society's own Gmail or Outlook, .ics invites |
-| Zoom | One meeting per match created automatically, judges as co-hosts, pre-flight licence check, updates when a match moves |
+| Email | Merge templates, preview and approve before sending, sent through the society’s Gmail or Resend, .ics invites |
+| Meetings | Built-in video, audio, screen sharing, team caucuses, room and team chat, stage timer, score sheets and agreement sign-off |
+| Workspace | Drag-and-drop boards, calendar, notifications, cross-event reports, branding and dark mode |
+| Billing | Optional Stripe Checkout for event licences and recurring society plans |
 | Results | Leaderboards, knockout progression, sponsor report, exports |
 | Data protection | UK GDPR notice, retention limits, encrypted briefs and tokens |
 
@@ -46,4 +77,4 @@ The full spec is in [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) (with priorit
 
 ## Status
 
-Requirements stage. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+Working pilot. The table above describes the product goals. See the [pilot guide](docs/PILOT.md) for implemented workflows and current limitations, and the [roadmap](docs/ROADMAP.md) for the original plan.

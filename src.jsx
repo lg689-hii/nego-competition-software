@@ -1,0 +1,3523 @@
+import Meeting from "./Meeting";
+import {
+  Video,
+  Columns3,
+  ChartColumn,
+  CreditCard,
+  ChevronLeft,
+  Sun,
+  Moon,
+} from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  LayoutDashboard,
+  ClipboardList,
+  Users,
+  Scale,
+  CalendarDays,
+  FolderClosed,
+  Radio,
+  ClipboardCheck,
+  Trophy,
+  Mail,
+  Settings,
+  ChevronsUpDown,
+  ChevronRight,
+  PanelLeft,
+  Search,
+  Bell,
+  Plus,
+  MapPin,
+  Calendar,
+  Clock,
+  Check,
+  CircleCheck,
+  ArrowRight,
+  X,
+  GraduationCap,
+  Download,
+  Upload,
+  Link,
+  Activity,
+  Trash2,
+  UserRound,
+  Gavel,
+  UsersRound,
+  Swords,
+  Copy,
+  SquarePen,
+  RefreshCw,
+} from "lucide-react";
+import Papa from "papaparse";
+import "@fontsource-variable/inter";
+import "./style.css";
+import Marketplace from "./Marketplace";
+const params = new URLSearchParams(location.search);
+const isMarket =
+  !location.hash &&
+  !["meeting", "workspace", "billing", "demo"].some((k) => params.has(k));
+
+let e, go, show, close, toast, run, reload, openForm, copyLink;
+const nav = {
+  Overview: LayoutDashboard,
+  Registration: ClipboardList,
+  Teams: Users,
+  Judges: Gavel,
+  "Draw & schedule": CalendarDays,
+  Briefs: FolderClosed,
+  "Live control": Radio,
+  Scoring: ClipboardCheck,
+  Results: Trophy,
+  Communications: Mail,
+  Board: Columns3,
+  Calendar: Calendar,
+  Reports: ChartColumn,
+  Billing: CreditCard,
+  Activity: Activity,
+  Settings: Settings,
+};
+const headers = () => ({
+  "X-Accord": "1",
+  "X-Base": location.origin,
+  "X-Access": location.hash.slice(1),
+  "X-Event": e?.id || localStorage.event || "",
+  "X-Workspace": params.has("workspace") ? "1" : "",
+});
+async function request(data, path, blob = false) {
+  const r = await fetch(path || "/api/" + (data ? "action" : "state"), {
+    headers: { ...headers(), "Content-Type": "application/json" },
+    method: data ? "POST" : "GET",
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  if (!r.ok)
+    throw Object.assign(
+      Error((await r.json().catch(() => ({}))).detail || "Request failed"),
+      { status: r.status },
+    );
+  return blob ? r.blob() : r.json();
+}
+function save(file, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+async function download(path, name) {
+  try {
+    save(await request(null, path, true), name);
+  } catch (err) {
+    toast(err.message);
+  }
+}
+function csv(rows, name = "Export") {
+  if (!rows.length) return toast("Nothing to export");
+  save(
+    new Blob([Papa.unparse(rows, { escapeFormulae: true })], {
+      type: "text/csv",
+    }),
+    name + ".csv",
+  );
+}
+const admin = () => e.role === "Organiser";
+const by = (list, id) => list.find((p) => p.id === id);
+const slot = (id) => by(e.slots, id);
+const groups = () => Object.groupBy(e.people, (p) => p.team);
+const team = (id) =>
+  groups()
+    [id]?.map((p) => p.name)
+    .join(" & ") || "Swing team";
+const judge = (id) => by(e.judges, id)?.name;
+const rounds = () => [...new Set(e.slots.map((s) => s.round))];
+const day = (d) => new Date(d.length === 10 ? d + "T12:00" : d);
+const date = (d, options = { day: "numeric", month: "short" }) =>
+  d ? day(d).toLocaleDateString("en-GB", options) : "—";
+const time = (s) => s.time.slice(11, 16);
+const end = (s) =>
+  new Date(+day(s.time) + s.minutes * 60000).toTimeString().slice(0, 5);
+const when = (s) => date(s.time) + " · " + time(s) + " – " + end(s);
+const slotNames = () =>
+  Object.fromEntries(e.slots.map((s) => [s.id, s.round + " · " + when(s)]));
+const link = (token) => location.origin + location.pathname + "#" + token;
+const initials = (name) =>
+  name
+    .split(" ")
+    .map((x) => x[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+function Avatar({ name = "SJ" }) {
+  return (
+    <span className={"avatar a" + (name.charCodeAt(0) % 5)}>
+      {name.length <= 2 ? name : initials(name)}
+    </span>
+  );
+}
+function Brand() {
+  return (
+    <div className="brand">
+      <svg width="32" height="32" viewBox="0 0 32 32" fill="#7054eb">
+        <path d="M1 25 13 4Q16-1 19 4l3 5-11 19H4Q0 28 1 25" />
+        <path d="M14 28 23.6 12 31 25Q32 28 28 28Z" fill="#a28df9" />
+      </svg>
+      {e?.brand || "Accord"}
+    </div>
+  );
+}
+function Btn({ children, icon: I, primary = false, ...props }) {
+  return (
+    <button
+      type="button"
+      className={primary ? "btn primary" : "btn"}
+      {...props}
+    >
+      {I && <I size={16} />}
+      {children}
+    </button>
+  );
+}
+function Icon({ icon: I, title, ...props }) {
+  return (
+    <button
+      type="button"
+      className="icon"
+      title={title}
+      aria-label={title}
+      {...props}
+    >
+      <I size={18} />
+    </button>
+  );
+}
+function Empty({ children }) {
+  return <div className="empty">{children}</div>;
+}
+function Field({
+  label,
+  name,
+  type = "text",
+  options,
+  value,
+  required = true,
+  ...props
+}) {
+  const attr = { name, required, defaultValue: value ?? "", ...props };
+  return (
+    <label>
+      {label}
+      {options ? (
+        <select {...attr}>
+          {(Array.isArray(options)
+            ? options.map((o) => [o, o])
+            : Object.entries(options)
+          ).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      ) : type === "textarea" ? (
+        <textarea {...attr} />
+      ) : type === "checkbox" ? (
+        <span className="check">
+          <input
+            name={name}
+            type="checkbox"
+            defaultChecked={!!value}
+            {...props}
+          />
+          {props.title || "Yes"}
+        </span>
+      ) : (
+        <input type={type} {...attr} />
+      )}
+    </label>
+  );
+}
+function Form({ children, onSave, submit = "Save", cancel = true }) {
+  return (
+    <form
+      onSubmit={async (ev) => {
+        ev.preventDefault();
+        const f = ev.currentTarget;
+        let d = Object.fromEntries(new FormData(f));
+        for (const i of f.elements) {
+          if (!i.name) continue;
+          if (i.type === "checkbox") d[i.name] = i.checked;
+          if (i.type === "number") d[i.name] = i.valueAsNumber;
+        }
+        try {
+          await onSave(d);
+        } catch (err) {
+          toast(err.message);
+        }
+      }}
+    >
+      {children}
+      <footer>
+        {cancel && <Btn onClick={close}>Cancel</Btn>}
+        <Btn type="submit" primary>
+          {submit}
+        </Btn>
+      </footer>
+    </form>
+  );
+}
+function table(cols, rows) {
+  return rows.length ? (
+    <div className="scroll">
+      <table>
+        <thead>
+          <tr>
+            {cols.map((x) => (
+              <th key={x}>{x}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              {r.map((v, j) => (
+                <td key={j}>{v}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <Empty>No entries yet</Empty>
+  );
+}
+function Page({ title, actions, children }) {
+  return (
+    <>
+      <div className="section">
+        <h1>{title}</h1>
+        <div className="actions">{actions}</div>
+      </div>
+      {children}
+    </>
+  );
+}
+function Card({ title, actions, children, cls = "" }) {
+  return (
+    <section className={"card " + cls}>
+      <div className="cardhead">
+        <h2>{title}</h2>
+        <div className="actions">{actions}</div>
+      </div>
+      {children}
+    </section>
+  );
+}
+function badge(label, color = "purple") {
+  return <span className={"tag " + color}>{label}</span>;
+}
+function confirmAction(title, text, data) {
+  show(
+    title,
+    <Form onSave={() => run(data)} submit="Confirm">
+      <p>{text}</p>
+    </Form>,
+  );
+}
+function selectEvent(id) {
+  localStorage.event = id;
+  location.assign("/?workspace=1");
+}
+function switcher() {
+  show(
+    "Competitions",
+    <>
+      {e.events.map((x) => (
+        <button className="option" key={x.id} onClick={() => selectEvent(x.id)}>
+          <GraduationCap />
+          {x.name}
+          {x.id === e.id && <Check />}
+        </button>
+      ))}
+      <button
+        className="option link"
+        onClick={() =>
+          openForm("New competition", "create", [
+            ["name", "Competition name"],
+            ["start", "New start date (optional)", "date", true],
+            ["clone", "Copy rounds, rubric and templates", "checkbox"],
+          ])
+        }
+      >
+        <Plus />
+        New competition
+      </button>
+    </>,
+  );
+}
+function SearchBox() {
+  const [q, set] = useState("");
+  const rows = [
+    ...Object.keys(nav).map((x) => [x, () => go(x)]),
+    ...e.people.map((p) => [p.name + " · " + p.uni, () => person(p)]),
+    ...e.judges.map((p) => [p.name + " · Judge", () => person(p, true)]),
+    ...e.briefs.map((b) => [b.name + " · " + b.round, () => go("Briefs")]),
+    ...e.matches.map((m) => [
+      m.teams.map(team).join(" vs ") + " · " + m.room,
+      () => matchInfo(m),
+    ]),
+    ...Object.keys(groups()).map((id) => [
+      team(id) + " · Team",
+      () => go("Teams"),
+    ]),
+    ...e.tasks.map((t) => [t.title, () => task(t)]),
+    ...e.slots.map((s) => [
+      s.round + " · " + when(s),
+      () => go("Draw & schedule"),
+    ]),
+  ];
+  return (
+    <>
+      <input
+        placeholder="Find a page, person, task or round"
+        value={q}
+        autoFocus
+        onChange={(ev) => set(ev.target.value)}
+      />
+      {rows
+        .filter(([x]) => x.toLowerCase().includes(q.toLowerCase()))
+        .slice(0, 12)
+        .map(([x, fn], i) => (
+          <button className="option" key={i} onClick={fn}>
+            {x}
+            <ChevronRight />
+          </button>
+        ))}
+    </>
+  );
+}
+function createMenu() {
+  show(
+    "Create",
+    <>
+      {[
+        [CircleCheck, "Task", task],
+        [UserRound, "Registration", () => person()],
+        [Gavel, "Judge", () => person(null, true)],
+        [Calendar, "Round slot", newSlot],
+        [Upload, "Brief", brief],
+        [Mail, "Message", compose],
+      ].map(([I, t, f]) => (
+        <button className="option" key={t} onClick={() => f()}>
+          <I />
+          {t}
+          <ChevronRight />
+        </button>
+      ))}
+    </>,
+  );
+}
+// Keep acknowledgement state per staff member on this device. Store only
+// numeric fingerprints, so notification text stays out of browser storage.
+function alertId(row) {
+  let hash = 0;
+  for (const char of row.join("\0"))
+    hash = (Math.imul(31, hash) + char.charCodeAt(0)) | 0;
+  return hash;
+}
+function Inbox({ rows, initial, save }) {
+  const [read, mark] = useState(initial);
+  const [onlyNew, filter] = useState(false);
+  const visible = rows.filter(
+    (row) => !onlyNew || !read.includes(alertId(row)),
+  );
+  function update(next) {
+    const current = rows.map(alertId).filter((id) => next.includes(id));
+    mark(current);
+    save(current);
+  }
+  return (
+    <>
+      <div className="toolbar">
+        <Btn onClick={() => filter(!onlyNew)}>
+          {onlyNew ? "Show all" : "Unread only"}
+        </Btn>
+        <Btn onClick={() => update(rows.map(alertId))}>Mark all as read</Btn>
+      </div>
+      {visible.length ? (
+        visible.map(([label, page], i) => {
+          const id = alertId([label, page]),
+            seen = read.includes(id);
+          return (
+            <div key={i} className="inbox-row">
+              <button
+                className="option"
+                onClick={() => {
+                  update([...read, id]);
+                  go(page);
+                }}
+              >
+                <span>
+                  {!seen && <i aria-label="Unread" />}
+                  {label}
+                  <small>{page}</small>
+                </span>
+                <ChevronRight />
+              </button>
+              <Icon
+                icon={seen ? Mail : Check}
+                title={seen ? "Mark unread" : "Mark read"}
+                onClick={() =>
+                  update(seen ? read.filter((k) => k !== id) : [...read, id])
+                }
+              />
+            </div>
+          );
+        })
+      ) : (
+        <Empty>You’re all caught up</Empty>
+      )}
+    </>
+  );
+}
+function App() {
+  const [readAlerts, setReadAlerts] = useState([]);
+  const [theme, setTheme] = useState(localStorage.theme || "light");
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.theme = theme;
+  }, [theme]);
+  const [data, setData] = useState(),
+    [page, setPage] = useState(
+      location.search.includes("billing=") ? "Billing" : "Overview",
+    ),
+    [modal, setModal] = useState(),
+    [note, setNote] = useState(""),
+    [busy, setBusy] = useState(false),
+    [fold, setFold] = useState(false),
+    [err, setErr] = useState("");
+  e = data;
+  close = () => setModal(null);
+  show = (title, body, wide = false) => setModal({ title, body, wide });
+  go = (x) => {
+    setPage(x);
+    close();
+    if (innerWidth < 900) setFold(false);
+    window.scrollTo(0, 0);
+  };
+  toast = (x) => {
+    setNote(String(x));
+    clearTimeout(window.noteTimer);
+    window.noteTimer = setTimeout(() => setNote(""), 4500);
+  };
+  reload = async () => {
+    const result = await request();
+    document.documentElement.style.setProperty(
+      "--purple",
+      result.accent || "#6b4be5",
+    );
+    document.title = (result.brand || "Accord") + " · " + result.name;
+    const seen = localStorage.getItem(
+      "notifications." + result.id + "." + result.who,
+    );
+    setReadAlerts(seen ? seen.split(",").map(Number) : []);
+    setData(result);
+  };
+  run = async (d) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await request(d);
+      if (r.event) return selectEvent(r.event);
+      await reload();
+      close();
+      toast(r.message);
+      return true;
+    } catch (err) {
+      toast(err.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  copyLink = async (token) => {
+    try {
+      await navigator.clipboard.writeText(link(token));
+      toast("Link copied");
+    } catch {
+      show(
+        "Copy link",
+        <input
+          readOnly
+          value={link(token)}
+          onFocus={(ev) => ev.target.select()}
+        />,
+      );
+    }
+  };
+  openForm = (title, op, fields, obj = {}, extra = {}, submit = "Save") =>
+    show(
+      title,
+      <Form onSave={(d) => run({ op, ...extra, ...d })} submit={submit}>
+        {fields.map(([name, label, type = "text", optional = false]) => (
+          <Field
+            key={name}
+            name={name}
+            label={label}
+            type={typeof type === "string" ? type : undefined}
+            options={typeof type === "object" ? type : null}
+            required={!optional}
+            value={obj[name]}
+          />
+        ))}
+      </Form>,
+    );
+  useEffect(() => {
+    if (isMarket) return;
+    const onPage = (ev) => {
+      if (ev.persisted) location.reload();
+    };
+    window.addEventListener("pageshow", onPage);
+    reload()
+      .then(() => {
+        if (location.search === "?billing=success" && !location.hash) {
+          history.replaceState(null, "", "/");
+          run({ op: "refreshBilling" });
+        }
+      })
+      .catch((err) => setErr(err.message));
+    window.onhashchange = () => location.reload();
+    function keys(ev) {
+      if (ev.key === "Escape") close();
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === "k" && e && admin()) {
+        ev.preventDefault();
+        show("Search", <SearchBox />);
+      }
+    }
+    window.addEventListener("keydown", keys);
+    return () => {
+      window.removeEventListener("keydown", keys);
+      window.removeEventListener("pageshow", onPage);
+    };
+  }, []);
+  useEffect(() => {
+    if (
+      !data ||
+      modal ||
+      busy ||
+      !["Live control", "Scoring", "Activity"].includes(page)
+    )
+      return;
+    const t = setInterval(() => reload().catch(() => {}), 15000);
+    return () => clearInterval(t);
+  }, [page, modal, busy, data]);
+  if (isMarket) return <Marketplace request={request} Brand={Brand} />;
+  if (!data)
+    return (
+      <div className="loading">
+        <Brand />
+        {err || "Opening workspace…"}
+        {err && !location.hash && !params.has("workspace") && (
+          <Form
+            submit="Sign in"
+            cancel={false}
+            onSave={async (d) => {
+              try {
+                selectEvent((await request(d, "/api/login")).event);
+              } catch (error) {
+                setErr(error.message);
+              }
+            }}
+          >
+            <Field
+              label="Workspace owner key"
+              name="password"
+              type="password"
+            />
+          </Form>
+        )}
+        {err && (
+          <Btn
+            onClick={() => {
+              localStorage.removeItem("event");
+              location.href = "/";
+            }}
+          >
+            Explore competitions
+          </Btn>
+        )}
+      </div>
+    );
+  const meetingId = new URLSearchParams(location.search).get("meeting");
+  if (meetingId) {
+    const match = e.matches?.find((m) => m.id === meetingId);
+    const leave = () =>
+      location.replace(location.hash ? "/" + location.hash : "/?workspace=1");
+    if (
+      !match ||
+      !["Judge", "Competitor", "Organiser"].includes(e.role) ||
+      (["Done", "Scored"].includes(match.status) && !match.meetingActive)
+    )
+      return (
+        <div className="loading">
+          <Brand />
+          <h2>
+            {match
+              ? "This meeting is unavailable"
+              : "Open your private meeting link"}
+          </h2>
+          <p>
+            Use the personal link in your match email or join from your assigned
+            match.
+          </p>
+          <Btn onClick={leave}>Return to competition</Btn>
+        </div>
+      );
+    return (
+      <Meeting
+        event={e}
+        match={match}
+        slot={slot(match.slot)}
+        request={request}
+        leave={leave}
+        when={when}
+      />
+    );
+  }
+  const screens = {
+    Overview: Overview,
+    Registration: () => <People />,
+    Teams: Teams,
+    Judges: () => <People judges />,
+    "Draw & schedule": Draw,
+    Briefs: Briefs,
+    "Live control": Live,
+    Scoring: Scoring,
+    Results: Results,
+    Communications: Communications,
+    Board,
+    Calendar: CalendarView,
+    Reports: Insights,
+    Billing,
+    Activity: History,
+    Settings: Config,
+  };
+  const Screen = screens[page];
+  const staff = admin() || e.role === "Helper";
+  const alerts = staff
+    ? [
+        ...(e.warnings || []).map((w) => [w.text, w.page]),
+        ...(e.flags || []).map((f) => [f, "Scoring"]),
+        ...e.tasks
+          .filter(
+            (t) => !t.done && t.date <= new Date().toLocaleDateString("sv-SE"),
+          )
+          .map((t) => [t.title, "Overview"]),
+        ...e.matches
+          .filter((m) => m.status === "Done")
+          .map((m) => [
+            "Missing scores · " +
+              when(slot(m.slot)) +
+              " · " +
+              m.teams.map(team).join(" vs "),
+            admin() ? "Scoring" : "Live control",
+          ]),
+        ...e.people
+          .filter((p) => p.mode === "Team" && groups()[p.team].length === 1)
+          .map((p) => [p.name + " · partner unconfirmed", "Teams"]),
+        ...e.people
+          .filter((p) => !p.slots.length)
+          .map((p) => [p.name + " · no availability", "Registration"]),
+        ...(e.drafts?.length
+          ? [[e.drafts.length + " emails awaiting approval", "Communications"]]
+          : []),
+      ]
+    : [];
+  return (
+    <>
+      {staff ? (
+        <div className={"shell " + (fold ? "fold" : "")}>
+          <aside>
+            <a
+              href="/"
+              style={{ color: "inherit" }}
+              aria-label="Explore competitions"
+            >
+              <Brand />
+            </a>
+            <button
+              className="switch"
+              disabled={!e.events?.length}
+              onClick={switcher}
+            >
+              <span>
+                <GraduationCap size={19} />
+              </span>
+              <b>{e.name}</b>
+              <ChevronsUpDown size={16} />
+            </button>
+            <nav>
+              {Object.entries(nav).map(([name, I], i) =>
+                !admin() && ![0, 1, 2, 3, 4, 6].includes(i) ? null : (
+                  <React.Fragment key={name}>
+                    {[0, 6].includes(i) && (
+                      <h4>{i ? "Operations" : "Competition"}</h4>
+                    )}
+                    <button
+                      className={page === name ? "active" : ""}
+                      onClick={() => go(name)}
+                    >
+                      <I />
+                      {name}
+                      {name === "Communications" && e.drafts?.length > 0 && (
+                        <small>{e.drafts.length}</small>
+                      )}
+                    </button>
+                  </React.Fragment>
+                ),
+              )}
+            </nav>
+            <div className="profile">
+              <Avatar name={e.sample ? "SJ" : "WO"} />
+              <div>
+                <b>
+                  {e.role === "Helper"
+                    ? "Event helper"
+                    : e.who
+                      ? by(e.links, e.who)?.name
+                      : e.sample
+                        ? "Sarah James"
+                        : "Workspace owner"}
+                </b>
+                <small>{e.role}</small>
+              </div>
+              <Icon
+                icon={RefreshCw}
+                title="Refresh workspace"
+                onClick={() => reload().then(() => toast("Up to date"))}
+              />
+            </div>
+          </aside>
+          <div className="work">
+            <header>
+              <Icon
+                icon={PanelLeft}
+                title="Toggle sidebar"
+                onClick={() => setFold(!fold)}
+              />
+              <span className="divider" />
+              <span className="crumb">Workspace</span>
+              <ChevronRight size={15} className="crumb" />
+              <b>{page}</b>
+              <div className="spacer" />
+              {admin() && (
+                <button
+                  className="search"
+                  onClick={() => show("Search", <SearchBox />)}
+                >
+                  <Search size={16} />
+                  Search<kbd>⌘ K</kbd>
+                </button>
+              )}
+              {(e.account || e.managed) && !e.who && (
+                <Btn
+                  onClick={async () => {
+                    await request({}, "/api/logout");
+                    localStorage.removeItem("event");
+                    location.replace("/");
+                  }}
+                >
+                  Sign out
+                </Btn>
+              )}
+              <Icon
+                title={theme === "dark" ? "Light mode" : "Dark mode"}
+                icon={theme === "dark" ? Sun : Moon}
+                onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              />
+              <button
+                className="bell icon"
+                aria-label="Notifications"
+                onClick={() =>
+                  show(
+                    "Notifications",
+                    <Inbox
+                      rows={alerts}
+                      initial={readAlerts}
+                      save={(values) => {
+                        localStorage.setItem(
+                          "notifications." + e.id + "." + e.who,
+                          values.join(","),
+                        );
+                        setReadAlerts(values);
+                      }}
+                    />,
+                  )
+                }
+              >
+                <Bell size={19} />
+                {alerts.some((row) => !readAlerts.includes(alertId(row))) && (
+                  <i />
+                )}
+              </button>
+              <Btn
+                primary
+                icon={Plus}
+                onClick={admin() ? createMenu : () => task()}
+              >
+                Create
+              </Btn>
+            </header>
+            <main>
+              <Screen />
+            </main>
+          </div>
+        </div>
+      ) : (
+        <div className="portal">
+          <div className="section">
+            <a
+              href="/"
+              style={{ color: "inherit" }}
+              aria-label="Explore competitions"
+            >
+              <Brand />
+            </a>
+            <Icon
+              title="Switch theme"
+              icon={theme === "dark" ? Sun : Moon}
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            />
+          </div>
+          <div className="portal-head">
+            <h1>{e.name}</h1>
+            <p>{e.welcome}</p>
+            <small>
+              {[e.cohosts, e.sponsor && "Sponsored by " + e.sponsor]
+                .filter(Boolean)
+                .join(" · ")}
+            </small>
+          </div>
+          <p>
+            {e.org} · {e.role}
+          </p>
+          {e.role === "Registration" && (
+            <p>
+              {date(e.start)} – {date(e.end)} · {e.format} · {e.mode} · {e.zone}
+            </p>
+          )}
+          <Portal />
+        </div>
+      )}
+      {modal && (
+        <div
+          className="overlay"
+          onMouseDown={(ev) => {
+            if (ev.target === ev.currentTarget) close();
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className={
+              "modal " +
+              (modal.wide ? "wide" : "") +
+              (/Edit team|Edit competitor|Edit judge|Edit task|Edit match|Move or edit/.test(
+                modal.title,
+              )
+                ? " drawer"
+                : "")
+            }
+            key={modal.title}
+          >
+            <div className="cardhead">
+              <h2>{modal.title}</h2>
+              <Icon title="Close" icon={X} onClick={close} />
+            </div>
+            <div className="content">{modal.body}</div>
+          </div>
+        </div>
+      )}
+      {busy && <div className="busy">Saving…</div>}
+      {note && (
+        <div className="toast" role="status">
+          {note}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Spark({ rows, color, id }) {
+  const counts = Object.values(
+    Object.groupBy(rows, (x) => x.created || x.slot || x[0]?.created || ""),
+  ).map((a) => a.length);
+  const values = [
+    0,
+    ...counts.map((_, i) => counts.slice(0, i + 1).reduce((a, b) => a + b, 0)),
+  ];
+  const points = values.map((v, i) => [
+    (i * 92) / (values.length - 1 || 1),
+    32 - (27 * v) / (rows.length || 1),
+  ]);
+  const path = points.reduce(
+    (s, [x, y], i) =>
+      i
+        ? s +
+          " C" +
+          (points[i - 1][0] + x) / 2 +
+          " " +
+          points[i - 1][1] +
+          " " +
+          (points[i - 1][0] + x) / 2 +
+          " " +
+          y +
+          " " +
+          x +
+          " " +
+          y
+        : "M0 32",
+    "",
+  );
+  return (
+    <svg className="spark" viewBox="0 0 94 40">
+      <defs>
+        <linearGradient id={id} x2="0" y2="1">
+          <stop stopColor={color} stopOpacity=".23" />
+          <stop offset="1" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={path + " V40 H0Z"} fill={"url(#" + id + ")"} />
+      <path
+        d={path}
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+function task(t = {}) {
+  show(
+    t.id ? "Edit task" : "New task",
+    <Form
+      onSave={(d) => run({ op: "task", id: t.id, ...d })}
+      submit={t.id ? "Save changes" : "Add task"}
+    >
+      <Field name="title" label="Task name" value={t.title} autoFocus />
+      <Field name="owner" label="Assignee" value={t.owner || "SJ"} />
+      <div className="two">
+        <Field
+          name="date"
+          label="Due date"
+          type="date"
+          value={t.date || new Date().toLocaleDateString("sv-SE")}
+        />
+        <Field
+          name="priority"
+          label="Priority"
+          options={["High", "Medium", "Low"]}
+          value={t.priority || "Medium"}
+        />
+      </div>
+      {t.id && (
+        <Btn
+          icon={Trash2}
+          onClick={() => run({ op: "task", id: t.id, remove: true })}
+        >
+          Delete task
+        </Btn>
+      )}
+    </Form>,
+  );
+}
+function listingDialog() {
+  show(
+    e.listed ? "Manage listing" : "List competition",
+    <>
+      <p>
+        These details will be visible to anyone visiting Accord. Only include
+        public information.
+      </p>
+      <h3>{e.name}</h3>
+      <p>
+        {e.org} · {date(e.start)} · {e.format} · {e.mode}
+      </p>
+      <Form
+        onSave={(d) => run({ op: "listing", listed: true, ...d })}
+        submit={e.listed ? "Update listing" : "Publish listing"}
+      >
+        <Field
+          name="summary"
+          label="Description and eligibility"
+          type="textarea"
+          placeholder="Who can enter? How will rounds run?"
+          minLength={10}
+          maxLength={650}
+          value={e.summary}
+        />
+        <Field
+          name="open"
+          label="Open registration"
+          type="checkbox"
+          value={e.open}
+        />
+        <small>
+          Public details include your society, co-hosts, sponsor, dates, venue,
+          format, team size and eligibility. Open registration also shares your
+          registration form.
+        </small>
+        {e.listed && (
+          <Btn
+            onClick={() =>
+              confirmAction(
+                "Remove public listing?",
+                "This hides the directory entry. Direct registration links follow the registration setting.",
+                { op: "listing", listed: false },
+              )
+            }
+          >
+            Unlist competition
+          </Btn>
+        )}
+      </Form>
+    </>,
+  );
+}
+function Launch() {
+  if (!(e.account || e.managed) || e.who) return null;
+  const expired = e.end < e.current.slice(0, 10);
+  const slots = e.slots.length;
+  return (
+    <section className="launch">
+      <div>
+        <b>
+          {expired
+            ? "Competition ended"
+            : e.listed
+              ? "Listed on Accord"
+              : "Private competition"}
+        </b>
+        <small>
+          {expired
+            ? "Create a new competition to reuse this schedule."
+            : e.listed
+              ? "Visitors can find your event in the competition directory."
+              : slots
+                ? "Review the round times before opening registration."
+                : "Add your first time slot, then list the competition or share a private link."}
+        </small>
+      </div>
+      <div className="actions">
+        <Btn
+          icon={Calendar}
+          onClick={() => (slots ? go("Draw & schedule") : newSlot())}
+        >
+          {slots ? "Review slots" : "Add slot"}
+        </Btn>
+        {e.listed && !expired && (
+          <a className="btn" href={"/?event=" + e.id}>
+            View listing
+          </a>
+        )}
+        {(!expired || e.listed) && (
+          <Btn primary disabled={!slots} onClick={listingDialog}>
+            {e.listed ? "Manage listing" : "List competition"}
+          </Btn>
+        )}
+      </div>
+    </section>
+  );
+}
+function Overview() {
+  const [filter, set] = useState("Incomplete");
+  const today = new Date().toLocaleDateString("sv-SE"),
+    tomorrow = new Date(Date.now() + 86400000).toLocaleDateString("sv-SE");
+  const tasks = e.tasks
+    .filter(
+      (t) => filter === "All tasks" || (filter === "Completed") === t.done,
+    )
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return (
+    <>
+      <div className="hero">
+        <div className="pill">
+          <i />
+          {e.open &&
+          e.current.slice(0, 10) <= e.end &&
+          (!e.cutoff || e.cutoff > e.current)
+            ? "Registration open"
+            : "Registration closed"}
+        </div>
+        <h1>{e.name}</h1>
+        <div className="meta">
+          <span>
+            <CalendarDays />
+            {e.start === e.end
+              ? date(e.start)
+              : date(
+                  e.start,
+                  e.start.slice(0, 7) === e.end.slice(0, 7)
+                    ? { day: "numeric" }
+                    : undefined,
+                ) +
+                " – " +
+                date(e.end)}{" "}
+            {e.end.slice(0, 4)}
+          </span>
+          <span>
+            <MapPin />
+            {e.location || e.mode}
+          </span>
+          <span>
+            <Scale />
+            {e.format}
+          </span>
+        </div>
+      </div>
+      <Launch />
+      <div className="stats">
+        {[
+          [UserRound, "Registrations", e.people, "#7957ed", "Registration"],
+          [UsersRound, "Teams", Object.values(groups()), "#14ae92", "Teams"],
+          [Gavel, "Judges", e.judges, "#ed9236", "Judges"],
+          [Swords, "Matches", e.matches, "#5286ef", "Draw & schedule"],
+        ].map(([I, label, rows, color, page], i) => (
+          <button key={page} className="stat" onClick={() => go(page)}>
+            <span style={{ color, background: color + "18" }}>
+              <I size={19} />
+            </span>
+            {label}
+            <strong>{rows.length}</strong>
+            <Spark rows={rows} color={color} id={"g" + i} />
+          </button>
+        ))}
+      </div>
+      <div className="overview">
+        <Card
+          cls="tasks"
+          title="Tasks"
+          actions={
+            <>
+              <select
+                aria-label="Filter tasks"
+                value={filter}
+                onChange={(ev) => set(ev.target.value)}
+              >
+                {["Incomplete", "Completed", "All tasks"].map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+              <Icon title="Add task" icon={Plus} onClick={() => task()} />
+            </>
+          }
+        >
+          {tasks.map((t) => (
+            <div key={t.id} className={"task " + (t.done ? "done" : "")}>
+              <button
+                aria-label="Toggle completion"
+                className="tick"
+                onClick={() => run({ op: "task", id: t.id, done: !t.done })}
+              >
+                <Check size={13} />
+              </button>
+              <button className="taskTitle" onClick={() => task(t)}>
+                {t.title}
+              </button>
+              {badge(
+                t.priority,
+                { High: "red", Medium: "orange", Low: "green" }[t.priority],
+              )}
+              <time className={t.date <= today ? "due" : ""}>
+                {t.date === today
+                  ? "Today"
+                  : t.date === tomorrow
+                    ? "Tomorrow"
+                    : date(t.date)}
+              </time>
+              <Avatar name={t.owner} />
+            </div>
+          ))}
+          {!tasks.length && <Empty>No tasks in this view</Empty>}
+          <button className="add" onClick={() => task()}>
+            <Plus size={17} />
+            Add task
+          </button>
+        </Card>
+        <Card
+          cls="upcoming"
+          title="Upcoming schedule"
+          actions={
+            <button className="link" onClick={() => go("Draw & schedule")}>
+              View all <ArrowRight size={15} />
+            </button>
+          }
+        >
+          {e.slots
+            .filter((s) => s.time.slice(0, 10) >= today)
+            .slice(0, 4)
+            .map((s) => (
+              <button
+                className="up"
+                key={s.id}
+                onClick={() =>
+                  show(
+                    s.round,
+                    <>
+                      <p>
+                        {when(s)} · {e.zone}
+                      </p>
+                      <MatchList
+                        matches={e.matches.filter((m) => m.slot === s.id)}
+                      />
+                      <Btn onClick={() => go("Draw & schedule")}>
+                        Open schedule
+                      </Btn>
+                    </>,
+                    true,
+                  )
+                }
+              >
+                <div className="datebox">
+                  {date(s.time, { month: "short" })}
+                  <b>{day(s.time).getDate()}</b>
+                </div>
+                <div>
+                  <b>{s.round}</b>
+                  <small>
+                    <Clock size={13} />
+                    {time(s)} – {end(s)}
+                  </small>
+                </div>
+                <ChevronRight size={16} />
+              </button>
+            ))}
+          {!e.slots.some((s) => s.time.slice(0, 10) >= today) && (
+            <Empty>No upcoming slots</Empty>
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}
+function Availability({ value = [] }) {
+  return (
+    <fieldset>
+      <legend>Availability · {e.zone}</legend>
+      {e.slots.map((s) => (
+        <label key={s.id} className="check">
+          <input
+            type="checkbox"
+            name={"s" + s.id}
+            defaultChecked={value.includes(s.id)}
+          />
+          {s.round} · {when(s)}
+        </label>
+      ))}
+      {!e.slots.length && <p>No slots created yet.</p>}
+    </fieldset>
+  );
+}
+const selected = (d) => e.slots.filter((s) => d["s" + s.id]).map((s) => s.id);
+function Challenge({ sitekey }) {
+  const element = React.useRef(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let id;
+    function render() {
+      if (element.current)
+        id = window.turnstile.render(element.current, {
+          sitekey,
+          action: "registration",
+          "error-callback": () => setFailed(true),
+        });
+    }
+    const script = document.createElement("script");
+    if (window.turnstile) render();
+    else {
+      script.src =
+        "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.onload = render;
+      script.onerror = () => setFailed(true);
+      document.head.appendChild(script);
+    }
+    return () => {
+      if (id) window.turnstile?.remove(id);
+      script.remove();
+    };
+  }, [sitekey]);
+  return (
+    <>
+      <div ref={element} />
+      {failed && (
+        <p role="alert">Verification unavailable. Reload to try again.</p>
+      )}
+    </>
+  );
+}
+
+function Registration({ p = {}, judges = false }) {
+  const [mode, set] = useState(p.mode || (e.size === 1 ? "Solo" : "Pair me")),
+    [done, finish] = useState(false);
+  if (done)
+    return (
+      <p>
+        Registration received. Contact {e.org} for your personal access link.
+      </p>
+    );
+  return (
+    <Form
+      submit={p.id ? "Save changes" : judges ? "Add judge" : "Register"}
+      cancel={e.role !== "Registration"}
+      onSave={async (d) => {
+        if (
+          await run({
+            op: judges ? "judge" : "register",
+            ...d,
+            mode,
+            slots: selected(d),
+          })
+        )
+          finish(true);
+      }}
+    >
+      <div className="two">
+        {[
+          ["name", "Full name"],
+          ["email", "Email address", "email"],
+          ["uni", "University or firm"],
+          ["college", "College"],
+          ...(judges
+            ? []
+            : [
+                ["student", "Student ID"],
+                ["year", "Year of study"],
+              ]),
+        ].map(([k, l, t]) => (
+          <Field
+            key={k}
+            label={l}
+            name={k}
+            type={t}
+            value={p[k]}
+            required={["name", "email"].includes(k) || (k === "uni" && !judges)}
+          />
+        ))}
+        <Field
+          label="Experience"
+          name="experience"
+          options={["Novice", "Intermediate", "Experienced"]}
+          value={p.experience}
+        />
+        {judges ? (
+          <Field
+            name="type"
+            label="Judge pool"
+            options={["Student", "Practitioner", "Sponsor", "External"]}
+            value={p.type}
+          />
+        ) : (
+          <Field
+            name="mode"
+            label="Participation"
+            options={e.size > 1 ? ["Pair me", "Team", "Solo"] : ["Solo"]}
+            value={mode}
+            onChange={(ev) => set(ev.target.value)}
+          />
+        )}
+      </div>
+      {judges ? (
+        <>
+          <Field
+            label="Former teammate emails (space separated)"
+            name="conflicts"
+            required={false}
+            value={p.conflicts}
+          />
+          <Field
+            name="reserved"
+            label="Reserve for knockouts"
+            type="checkbox"
+            value={p.reserved}
+          />
+        </>
+      ) : (
+        mode === "Team" && (
+          <Field
+            name="partner"
+            type="email"
+            label="Partner email · both partners must name each other"
+            value={p.partner}
+          />
+        )
+      )}
+      <Availability value={p.slots} />
+      {!judges && (
+        <>
+          <div className="two">
+            <Field
+              name="dietary"
+              label="Dietary requirements"
+              required={false}
+              value={p.dietary}
+            />
+            <Field
+              name="accessibility"
+              label="Accessibility needs"
+              required={false}
+              value={p.accessibility}
+            />
+          </div>
+          <Field
+            name="consent"
+            type="checkbox"
+            label="Photo consent"
+            value={p.consent}
+          />
+        </>
+      )}
+      {e.challenge && <Challenge sitekey={e.challenge} />}
+      <small>
+        {e.org} uses these details to administer the competition and share match
+        information with participants and judges. Optional fields can be left
+        blank. Event data is deleted approximately {e.retention} months after
+        the event. Contact the organiser for access, corrections or deletion.
+      </small>
+    </Form>
+  );
+}
+function person(p, judges = false) {
+  show(
+    (p ? "Edit " : "Add ") + (judges ? "judge" : "competitor"),
+    <Registration p={p || {}} judges={judges} />,
+    true,
+  );
+}
+function Import() {
+  const [rows, set] = useState([]);
+  const labels = [
+    "name",
+    "email",
+    "uni",
+    "college",
+    "student",
+    "year",
+    "experience",
+    "partner",
+    "mode",
+    "slots",
+    "dietary",
+    "accessibility",
+  ];
+  return (
+    <>
+      <input
+        type="file"
+        accept=".csv"
+        onChange={(ev) =>
+          ev.target.files[0] &&
+          Papa.parse(ev.target.files[0], {
+            header: true,
+            skipEmptyLines: true,
+            complete: (r) => set(r.data),
+          })
+        }
+      />
+      {!!rows.length && (
+        <Form
+          submit={"Import " + rows.length + " entries"}
+          onSave={(d) =>
+            run({
+              op: "import",
+              rows: rows.map((r) => {
+                let p = Object.fromEntries(
+                  labels.filter((k) => d[k]).map((k) => [k, r[d[k]]]),
+                );
+                p.slots = e.slots
+                  .filter((s) =>
+                    p.slots
+                      ?.split(";")
+                      .map((x) => x.trim())
+                      .some((x) =>
+                        [s.id, s.time, slotNames()[s.id]].includes(x),
+                      ),
+                  )
+                  .map((s) => s.id);
+                p.mode = p.mode || "Pair me";
+                return p;
+              }),
+            })
+          }
+        >
+          <p>
+            Map your columns. Separate available slot times with semicolons
+            (YYYY-MM-DDTHH:mm). Existing email or ID matches will be updated.
+          </p>
+          <div className="two">
+            {labels.map((k) => (
+              <Field
+                key={k}
+                name={k}
+                label={k}
+                options={["", ...Object.keys(rows[0])]}
+                value={Object.keys(rows[0]).find((x) => x.toLowerCase() === k)}
+                required={["name", "email", "uni"].includes(k)}
+              />
+            ))}
+          </div>
+        </Form>
+      )}
+    </>
+  );
+}
+function People({ judges = false }) {
+  const [q, set] = useState("");
+  const rows = (judges ? e.judges : e.people).filter((p) =>
+    (p.name + " " + p.uni + " " + p.email)
+      .toLowerCase()
+      .includes(q.toLowerCase()),
+  );
+  return (
+    <Page
+      title={judges ? "Judges" : "Registration"}
+      actions={
+        <>
+          {admin() && (
+            <>
+              {!judges && (
+                <>
+                  <Btn icon={Link} onClick={() => copyLink(e.public)}>
+                    Registration link
+                  </Btn>
+                  <Btn
+                    icon={Upload}
+                    onClick={() => show("Import CSV", <Import />)}
+                  >
+                    Import
+                  </Btn>
+                </>
+              )}
+              <Btn
+                icon={Download}
+                onClick={() =>
+                  csv(
+                    rows.map(({ token, id, team, slots, ...r }) => ({
+                      ...r,
+                      slots: slots.map((k) => slot(k)?.time).join(";"),
+                    })),
+                  )
+                }
+              >
+                CSV
+              </Btn>
+            </>
+          )}
+          <Btn primary icon={Plus} onClick={() => person(null, judges)}>
+            Add {judges ? "judge" : "competitor"}
+          </Btn>
+        </>
+      }
+    >
+      <div className="toolbar">
+        <input
+          placeholder="Search by name, institution or email"
+          value={q}
+          onChange={(ev) => set(ev.target.value)}
+        />
+        <small>{rows.length} records</small>
+      </div>
+      {table(
+        [
+          "Name",
+          "Institution",
+          judges ? "Pool" : "Participation",
+          "Availability",
+          "Actions",
+        ],
+        rows.map((p) => [
+          <div className="identity">
+            <Avatar name={p.name} />
+            <div>
+              <b>{p.name}</b>
+              <small>{p.email}</small>
+            </div>
+          </div>,
+          p.uni || "—",
+          badge(p.type || p.mode),
+          <button
+            className="link"
+            onClick={() =>
+              show(
+                "Availability",
+                <Form
+                  onSave={(d) =>
+                    run({ op: "availability", id: p.id, slots: selected(d) })
+                  }
+                >
+                  <Availability value={p.slots} />
+                </Form>,
+              )
+            }
+            disabled={!admin()}
+          >
+            {p.slots.length} of {e.slots.length} slots
+          </button>,
+          admin() && (
+            <div className="actions">
+              <Icon
+                icon={SquarePen}
+                title="Edit"
+                onClick={() => person(p, judges)}
+              />
+              <Icon
+                icon={Link}
+                title="Copy private access link"
+                onClick={() => copyLink(p.token)}
+              />
+              <Icon
+                icon={Trash2}
+                title="Withdraw"
+                onClick={() => withdraw(p)}
+              />
+            </div>
+          ),
+        ]),
+      )}
+    </Page>
+  );
+}
+function withdraw(p) {
+  confirmAction(
+    "Withdraw " + p.name + "?",
+    "The organiser will receive updated pairings and notice drafts. Eligible cover is allocated automatically when available.",
+    { op: "withdraw", id: p.id },
+  );
+}
+function Teams() {
+  const list = Object.entries(groups());
+  return (
+    <Page
+      title="Teams"
+      actions={
+        admin() && (
+          <Btn
+            primary
+            icon={Users}
+            onClick={() =>
+              openForm(
+                "Pair available solos",
+                "pair",
+                [["avoid", "Avoid same-college pairs", "checkbox"]],
+                { avoid: true },
+                {},
+                "Pair teams",
+              )
+            }
+          >
+            Auto-pair solos
+          </Btn>
+        )
+      }
+    >
+      {table(
+        ["Team", "University", "Common slots", "Status", ""],
+        list.map(([id, g]) => {
+          const shared = g[0].slots.filter((k) =>
+            g.every((p) => p.slots.includes(k)),
+          );
+          return [
+            team(id),
+            g[0].uni,
+            shared.length,
+            !shared.length
+              ? badge("No shared slot", "red")
+              : g.length > 1
+                ? badge("Confirmed", "green")
+                : badge(
+                    {
+                      Team: "Partner pending",
+                      "Pair me": "Unpaired",
+                      Solo: "Solo",
+                    }[g[0].mode],
+                    "orange",
+                  ),
+            admin() && (
+              <Btn
+                onClick={() =>
+                  show(
+                    "Edit team",
+                    <Form onSave={(d) => run({ op: "override", ...d })}>
+                      <Field
+                        label="Move competitor"
+                        name="id"
+                        options={Object.fromEntries(
+                          g.map((p) => [p.id, p.name]),
+                        )}
+                      />
+                      <Field
+                        label="Destination"
+                        name="team"
+                        options={{
+                          "": "Separate team",
+                          ...Object.fromEntries(
+                            list
+                              .filter(([k, v]) => k !== id && v.length < e.size)
+                              .map(([k]) => [k, team(k)]),
+                          ),
+                        }}
+                        required={false}
+                      />
+                      <Field
+                        name="mode"
+                        label="If separate"
+                        options={["Solo", "Pair me"]}
+                      />
+                    </Form>,
+                  )
+                }
+              >
+                Edit
+              </Btn>
+            ),
+          ];
+        }),
+      )}
+    </Page>
+  );
+}
+function newSlot(existing) {
+  const edit = existing?.id;
+  openForm(
+    edit ? "Edit round slot" : "New round slot",
+    "slot",
+    [
+      ["round", "Round name"],
+      ["time", "Start · " + e.zone, "datetime-local"],
+      ["minutes", "Duration (minutes)", "number"],
+      ["knockout", "Seed from cumulative rankings", "checkbox"],
+    ],
+    edit ? existing : { time: e.start + "T09:00", minutes: 90 },
+    edit ? { id: edit } : {},
+    edit ? "Update slot" : "Add slot",
+  );
+}
+function Join({ m }) {
+  if (
+    e.role === "Helper" ||
+    (["Done", "Scored"].includes(m.status) && !m.meetingActive)
+  )
+    return null;
+  return (
+    <a className="btn primary" href={"/?meeting=" + m.id + location.hash}>
+      <Video size={16} />
+      Join meeting
+    </a>
+  );
+}
+function Room({ room }) {
+  return room && !/^https?:/.test(room) ? room : "Accord video";
+}
+function MatchList({ matches, direct = false }) {
+  return (
+    <>
+      {matches.map((m) => (
+        <div key={m.id} className={direct ? "direct-match" : ""}>
+          <button
+            className="match"
+            draggable={admin() && !Object.keys(m.sheets || {}).length}
+            onDragStart={async (ev) => {
+              ev.dataTransfer.setData("text/plain", m.id);
+              window.moving = m.id;
+              const pools = await request({ op: "options", id: m.id });
+              if (window.moving === m.id)
+                document
+                  .querySelectorAll("[data-slot]")
+                  .forEach((x) =>
+                    x.classList.add(
+                      pools[x.dataset.slot] ? "valid" : "invalid",
+                    ),
+                  );
+            }}
+            onDragEnd={() => {
+              window.moving = null;
+              document
+                .querySelectorAll("[data-slot]")
+                .forEach((x) => x.classList.remove("valid", "invalid"));
+            }}
+            onClick={() => matchInfo(m)}
+          >
+            <b>{m.teams.map(team).join(" vs ")}</b>
+            {badge(
+              m.status,
+              m.status === "Scored"
+                ? "green"
+                : m.status === "Done"
+                  ? "orange"
+                  : "purple",
+            )}
+            <small>
+              {m.judges
+                .map((j) => judge(j) + (by(e.judges, j)?.checked ? " ✓" : ""))
+                .join(", ")}{" "}
+              · <Room room={m.room} />
+            </small>
+          </button>
+          {direct && <Join m={m} />}
+        </div>
+      ))}
+      {!matches.length && <Empty>No matches scheduled</Empty>}
+    </>
+  );
+}
+function Move({ m, pools }) {
+  const [sid, set] = useState(m.slot);
+  return (
+    <Form
+      onSave={(d) =>
+        run({
+          op: "move",
+          id: m.id,
+          room: d.room,
+          slot: sid,
+          judges: pools[sid].filter((j) => d["j" + j]),
+        })
+      }
+      submit="Save & draft notices"
+    >
+      <Field
+        label="Available slots"
+        name="slot"
+        value={sid}
+        options={Object.fromEntries(
+          Object.keys(pools).map((k) => [k, when(slot(k))]),
+        )}
+        onChange={(ev) => set(ev.target.value)}
+      />
+      <fieldset key={sid}>
+        <legend>Choose {e.panel} eligible judge(s)</legend>
+        {pools[sid].map((j) => (
+          <label className="check" key={j}>
+            <input
+              type="checkbox"
+              name={"j" + j}
+              defaultChecked={sid === m.slot && m.judges.includes(j)}
+            />
+            {judge(j)}
+          </label>
+        ))}
+      </fieldset>
+      <datalist id="rooms">
+        {e.rooms.map((r) => (
+          <option key={r.id} value={r.name + " · " + r.venue} />
+        ))}
+      </datalist>
+      <Field
+        list="rooms"
+        label="Physical room (optional)"
+        key={"r" + sid}
+        name="room"
+        value={sid === m.slot ? m.room : ""}
+        required={false}
+      />
+    </Form>
+  );
+}
+function matchInfo(m) {
+  show(
+    slot(m.slot).round,
+    <>
+      <h3>{m.teams.map(team).join(" vs ")}</h3>
+      <p>
+        {when(slot(m.slot))} · <Room room={m.room} />
+      </p>
+      <p>Judges · {m.judges.map(judge).join(", ")}</p>
+      <p>
+        Briefs ·{" "}
+        {e.briefs
+          ?.filter(
+            (b) =>
+              b.round === slot(m.slot).round && (!b.slot || b.slot === m.slot),
+          )
+          .map((b) => b.name)
+          .join(", ") || "None released"}
+      </p>
+      <div className="actions">
+        <Join m={m} />
+        {admin() && !Object.keys(m.sheets).length && (
+          <Btn
+            primary
+            onClick={async () =>
+              show(
+                "Move or edit match",
+                <Move
+                  m={m}
+                  pools={await request({ op: "options", id: m.id })}
+                />,
+              )
+            }
+          >
+            Edit match
+          </Btn>
+        )}
+        {!Object.keys(m.sheets || {}).length &&
+          ["Scheduled", "Live", "Done"]
+            .filter((s) => s !== m.status)
+            .map((s) => (
+              <Btn
+                key={s}
+                onClick={() => run({ op: "status", id: m.id, status: s })}
+              >
+                Mark {s.toLowerCase()}
+              </Btn>
+            ))}
+        <Btn onClick={() => download("/api/calendar/" + m.id, "match.ics")}>
+          Calendar
+        </Btn>
+        {admin() && (
+          <Btn onClick={() => run({ op: "notice", id: m.id })}>
+            Draft notice
+          </Btn>
+        )}
+        <Btn onClick={() => incident(m)}>Log incident</Btn>
+      </div>
+      {m.incidents.map((t, i) => (
+        <p key={i}>{t}</p>
+      ))}
+    </>,
+  );
+}
+function incident(m) {
+  openForm(
+    "Log incident",
+    "incident",
+    [["text", "What happened?", "textarea"]],
+    {},
+    { id: m.id },
+  );
+}
+function loadCSV(kind) {
+  show(
+    "Import " + kind,
+    <Form
+      submit="Import CSV"
+      onSave={(d) =>
+        Papa.parse(d.file, {
+          header: true,
+          skipEmptyLines: true,
+          complete: (r) =>
+            r.errors.length
+              ? toast(r.errors[0].message)
+              : run({ op: "csv", kind, rows: r.data }),
+        })
+      }
+    >
+      <p>
+        {kind === "draw"
+          ? "Use the exported draw format. Supply existing team_ids and judge_ids separated by semicolons and a slot_id. Clear the destination round before importing."
+          : "Use the exported scores format, one row per team and judge. Include all sides of each sheet. Already submitted sheets are protected."}
+      </p>
+      <Field name="file" label="CSV file" type="file" accept=".csv" />
+    </Form>,
+  );
+}
+function Draw() {
+  const [filter, set] = useState("");
+  return (
+    <Page
+      title="Draw & schedule"
+      actions={
+        admin() && (
+          <>
+            <Btn icon={Upload} onClick={() => loadCSV("draw")}>
+              Import
+            </Btn>
+            <Btn
+              icon={Download}
+              onClick={() =>
+                csv(
+                  e.matches.map((m) => ({
+                    match_id: m.id,
+                    team_ids: m.teams.join(";"),
+                    judge_ids: m.judges.join(";"),
+                    slot_id: m.slot,
+                    round: slot(m.slot).round,
+                    time: slot(m.slot).time,
+                    teams: m.teams.map(team).join(" vs "),
+                    room: m.room,
+                    judges: m.judges.map(judge).join(", "),
+                    status: m.status,
+                  })),
+                )
+              }
+            >
+              CSV
+            </Btn>
+            <Btn
+              onClick={() =>
+                show(
+                  "Rooms",
+                  <>
+                    {table(
+                      ["Room", "Venue", "Capacity"],
+                      e.rooms.map((r) => [r.name, r.venue, r.capacity]),
+                    )}
+                    <Form
+                      submit="Add room"
+                      onSave={(d) => run({ op: "room", ...d })}
+                    >
+                      <Field label="Room" name="name" />
+                      <Field label="Venue" name="venue" />
+                      <Field
+                        label="Capacity"
+                        name="capacity"
+                        type="number"
+                        min="1"
+                      />
+                    </Form>
+                  </>,
+                )
+              }
+            >
+              Rooms
+            </Btn>
+            <Btn icon={Plus} onClick={newSlot}>
+              Add slot
+            </Btn>
+            <Btn
+              primary
+              onClick={() =>
+                rounds().length
+                  ? openForm(
+                      "Generate draw",
+                      "generate",
+                      [
+                        ["round", "Round", rounds()],
+                        ["odd", "Odd teams", ["Bye", "Swing", "Three-way"]],
+                        [
+                          "limit",
+                          "Knockout seeds",
+                          ["2", "4", "8", "16", "32", "64"],
+                        ],
+                      ],
+                      { round: filter || rounds()[0], limit: "8" },
+                      {},
+                      "Generate draw",
+                    )
+                  : newSlot()
+              }
+            >
+              Generate draw
+            </Btn>
+          </>
+        )
+      }
+    >
+      <div className="toolbar">
+        <select value={filter} onChange={(ev) => set(ev.target.value)}>
+          <option value="">All rounds</option>
+          {rounds().map((r) => (
+            <option key={r}>{r}</option>
+          ))}
+        </select>
+        <small>{e.zone} · Drag a match to another eligible slot</small>
+        {admin() && filter && (
+          <Btn
+            onClick={() =>
+              confirmAction(
+                "Clear draw?",
+                "All unscored matches and their drafts for this round will be removed.",
+                { op: "clear", round: filter },
+              )
+            }
+          >
+            Clear round
+          </Btn>
+        )}
+      </div>
+      <div className="board">
+        {e.slots
+          .filter((s) => !filter || filter === s.round)
+          .map((s) => {
+            const ms = e.matches.filter((m) => m.slot === s.id),
+              n = e.judges.filter((j) => j.slots.includes(s.id)).length;
+            return (
+              <section
+                key={s.id}
+                data-slot={s.id}
+                onDragOver={(ev) => {
+                  if (ev.currentTarget.classList.contains("valid"))
+                    ev.preventDefault();
+                }}
+                onDrop={(ev) => {
+                  ev.preventDefault();
+                  run({
+                    op: "move",
+                    id: ev.dataTransfer.getData("text/plain"),
+                    slot: s.id,
+                  });
+                }}
+              >
+                <div className="section">
+                  <h3>{s.round}</h3>
+                  {admin() && !ms.length && (
+                    <Icon
+                      icon={SquarePen}
+                      title="Edit slot"
+                      onClick={() => newSlot(s)}
+                    />
+                  )}
+                  {admin() && !ms.length && (
+                    <Icon
+                      icon={Trash2}
+                      title="Remove slot"
+                      onClick={() =>
+                        confirmAction("Remove slot?", when(s), {
+                          op: "deleteSlot",
+                          id: s.id,
+                        })
+                      }
+                    />
+                  )}
+                </div>
+                <p>{when(s)}</p>
+                {badge(
+                  ms.length + " matches · " + n + " judges",
+                  n <= ms.length * (e.panel || 1) ? "red" : "green",
+                )}
+                <MatchList matches={ms} />
+              </section>
+            );
+          })}
+      </div>
+      {!e.slots.length && <Empty>Add a round slot to start scheduling.</Empty>}
+    </Page>
+  );
+}
+function Board() {
+  const [kind, set] = useState("Tasks");
+  const tasks = kind === "Tasks",
+    list = tasks ? e.tasks : e.people;
+  const stages = tasks
+    ? ["To do", "In progress", "Done"]
+    : ["New", "Review", "Confirmed"];
+  const stage = (t) =>
+    tasks
+      ? t.done
+        ? "Done"
+        : t.stage === "In progress"
+          ? t.stage
+          : "To do"
+      : t.stage || "New";
+  const move = (id, value) =>
+    run({
+      op: tasks ? "task" : "registrationStage",
+      id,
+      stage: value,
+      done: value === "Done",
+    });
+  return (
+    <Page
+      title="Board"
+      actions={
+        <>
+          <select
+            aria-label="Board type"
+            value={kind}
+            onChange={(ev) => set(ev.target.value)}
+          >
+            <option>Tasks</option>
+            <option>Registrations</option>
+          </select>
+          <Btn icon={Plus} primary onClick={() => (tasks ? task() : person())}>
+            Add
+          </Btn>
+        </>
+      }
+    >
+      <div className="lanes">
+        {stages.map((s, i) => {
+          const rows = list.filter((x) => stage(x) === s);
+          return (
+            <section
+              key={s}
+              onDragOver={(ev) => ev.preventDefault()}
+              onDrop={(ev) => {
+                ev.preventDefault();
+                const id = ev.dataTransfer.getData("text/plain");
+                if (by(list, id)) move(id, s);
+              }}
+            >
+              <h3>
+                <i
+                  style={{ background: ["#9695a7", "#7382ed", "#30b595"][i] }}
+                />
+                {s}
+                <small>{rows.length}</small>
+              </h3>
+              {rows.map((t) => (
+                <article
+                  key={t.id}
+                  draggable
+                  onDragStart={(ev) =>
+                    ev.dataTransfer.setData("text/plain", t.id)
+                  }
+                >
+                  <button onClick={() => (tasks ? task(t) : person(t))}>
+                    {t.title || t.name}
+                  </button>
+                  <small>
+                    {tasks
+                      ? date(t.date) + " · " + t.priority
+                      : t.uni + " · " + t.mode}
+                  </small>
+                  <div className="section">
+                    <Avatar name={t.owner || t.name} />
+                    <select
+                      aria-label="Move card"
+                      value={s}
+                      onChange={(ev) => move(t.id, ev.target.value)}
+                    >
+                      {stages.map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                  </div>
+                </article>
+              ))}
+            </section>
+          );
+        })}
+      </div>
+    </Page>
+  );
+}
+
+function CalendarView() {
+  const [month, set] = useState(day(e.start));
+  const year = month.getFullYear(),
+    m = month.getMonth(),
+    first = new Date(year, m, 1);
+  const items = [
+    ...e.tasks.map((x) => [x.date, x.title, () => task(x), "todo"]),
+    ...e.slots.map((s) => [
+      s.time,
+      time(s) + " " + s.round,
+      () =>
+        show(
+          s.round,
+          <>
+            <p>{when(s)}</p>
+            <MatchList
+              direct
+              matches={e.matches.filter((x) => x.slot === s.id)}
+            />
+          </>,
+          true,
+        ),
+      "round",
+    ]),
+    ...e.briefs.map((b) => [
+      b.release,
+      "Release · " + b.name,
+      () => go("Briefs"),
+      "deadline",
+    ]),
+    [e.cutoff, "Registration closes", () => go("Settings"), "deadline"],
+    [e.deadline, "Partner deadline", () => go("Settings"), "deadline"],
+  ];
+  return (
+    <Page
+      title="Calendar"
+      actions={
+        <>
+          <Btn onClick={() => set(new Date())}>Today</Btn>
+          <Btn onClick={() => set(day(e.start))}>Event</Btn>
+          <Icon
+            icon={ChevronLeft}
+            title="Previous month"
+            onClick={() => set(new Date(year, m - 1, 1))}
+          />
+          <b>
+            {month.toLocaleDateString("en-GB", {
+              month: "long",
+              year: "numeric",
+            })}
+          </b>
+          <Icon
+            icon={ChevronRight}
+            title="Next month"
+            onClick={() => set(new Date(year, m + 1, 1))}
+          />
+        </>
+      }
+    >
+      <div className="scroll">
+        <div className="month">
+          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((k) => (
+            <b key={k}>{k}</b>
+          ))}
+          {Array.from({ length: 42 }, (_, i) => {
+            const d = new Date(year, m, i + 1 - ((first.getDay() + 6) % 7)),
+              key = d.toLocaleDateString("sv-SE");
+            return (
+              <div key={i} className={d.getMonth() !== m ? "dim" : ""}>
+                {d.getDate()}
+                {items
+                  .filter(([t]) => t?.startsWith(key))
+                  .map(([t, title, action, style], ix) => (
+                    <button key={ix} className={style} onClick={action}>
+                      {title}
+                    </button>
+                  ))}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+function Live() {
+  const [filter, set] = useState(""),
+    [states, update] = useState({}),
+    [text, write] = useState(""),
+    [error, fail] = useState("");
+  const matches = e.matches.filter((m) => !filter || m.slot === filter);
+  async function control(action, ids = matches.map((m) => m.id)) {
+    try {
+      for (let i = 0; i < ids.length; i += 40) {
+        const snapshot = await request(
+          { ids: ids.slice(i, i + 40), action, text },
+          "/api/operations",
+        );
+        update((x) => ({ ...x, ...snapshot }));
+      }
+      fail("");
+      if (action === "broadcast") {
+        write("");
+        toast("Announcement sent to connected rooms");
+      }
+    } catch (err) {
+      fail(err.message);
+    }
+  }
+  useEffect(() => {
+    if (!admin()) return;
+    control("inspect");
+    const t = setInterval(() => control("inspect"), 5000);
+    return () => clearInterval(t);
+  }, [filter, e]);
+  function status(m, r) {
+    if (r.help?.length) return badge("Help requested", "red");
+    if (r.issues) return badge("Connection issue", "red");
+    if (m.status === "Done" || m.status === "Scored")
+      return badge(m.status, "green");
+    if (!r.judges && (r.online || r.waiting || m.judges.length < e.panel))
+      return badge("Waiting for judge", "orange");
+    if (r.caucus) return badge("Private caucus");
+    return r.online ? badge(r.stage, "green") : badge(m.status);
+  }
+  return (
+    <Page
+      title="Live control"
+      actions={
+        <Btn icon={RefreshCw} onClick={reload}>
+          Refresh
+        </Btn>
+      }
+    >
+      <div className="toolbar">
+        <select value={filter} onChange={(ev) => set(ev.target.value)}>
+          <option value="">All slots</option>
+          {e.slots.map((s) => (
+            <option key={s.id} value={s.id}>
+              {slotNames()[s.id]}
+            </option>
+          ))}
+        </select>
+        <small>
+          {matches.length} rooms · {e.zone}
+        </small>
+      </div>
+      {!admin() ? (
+        <MatchList matches={matches} />
+      ) : (
+        <>
+          <div className="actions broadcast">
+            <input
+              aria-label="Announcement"
+              value={text}
+              onChange={(ev) => write(ev.target.value)}
+              placeholder="Announcement for all connected rooms in this view"
+              maxLength="600"
+            />
+            <Btn
+              primary
+              disabled={!text.trim() || !matches.length}
+              onClick={() => control("broadcast")}
+            >
+              Broadcast
+            </Btn>
+          </div>
+          {error && <p role="alert">{error}</p>}
+          {table(
+            ["Room", "Teams", "Status", "Connected", "Time left", "Actions"],
+            matches.map((m, i) => {
+              const r = states[m.id] || {},
+                seconds = Math.ceil((r.remaining || 0) / 1000);
+              return [
+                <button className="link" onClick={() => matchInfo(m)}>
+                  {m.room || "Room " + (e.matches.indexOf(m) + 1)}
+                </button>,
+                <>
+                  {m.teams.map(team).join(" vs ")}
+                  <small>
+                    {when(slot(m.slot))} · {m.judges.map(judge).join(", ")}
+                  </small>
+                </>,
+                <>
+                  {status(m, r)}
+                  {r.help?.length > 0 && (
+                    <button
+                      className="link"
+                      onClick={() => control("resolve", [m.id])}
+                    >
+                      {r.help.join(", ")} · Resolve
+                    </button>
+                  )}
+                </>,
+                <>
+                  {r.online || 0} in room<small>{r.waiting || 0} waiting</small>
+                </>,
+                r.online ? (
+                  <>
+                    {Math.floor(seconds / 60)}m {Math.abs(seconds % 60)}s
+                    <small>{r.running ? "Running" : "Paused"}</small>
+                  </>
+                ) : (
+                  "—"
+                ),
+                <div className="actions">
+                  <Join m={m} />
+                  <Icon
+                    icon={Plus}
+                    disabled={!r.online}
+                    title="Add one minute"
+                    onClick={() => control("extend", [m.id])}
+                  />
+                  <Icon
+                    icon={SquarePen}
+                    title="Edit or replace judge"
+                    onClick={() => matchInfo(m)}
+                  />
+                </div>,
+              ];
+            }),
+          )}
+        </>
+      )}
+    </Page>
+  );
+}
+
+function Insights() {
+  const rows = e.history || [];
+  return (
+    <Page
+      title="Reports"
+      actions={
+        <>
+          <Btn
+            icon={Download}
+            onClick={() => download("/api/report", "sponsor-report.pdf")}
+          >
+            Sponsor report
+          </Btn>
+          <Btn
+            icon={Download}
+            disabled={!e.people.length}
+            onClick={() => download("/api/certificates", "certificates.pdf")}
+          >
+            Certificates
+          </Btn>
+        </>
+      }
+    >
+      <h2>Scoring review</h2>
+      <p>
+        Flags judge differences above 20% of the rubric total and zero scores
+        for review.
+      </p>
+      {e.flags.length ? (
+        e.flags.map((f, i) => (
+          <button className="option" key={i} onClick={() => go("Scoring")}>
+            {f}
+          </button>
+        ))
+      ) : (
+        <p>No scores flagged.</p>
+      )}
+      <h2>Judge coverage</h2>
+      {e.warnings.length ? (
+        e.warnings.map((w, i) => (
+          <button className="option" key={i} onClick={() => go("Judges")}>
+            {w.text}
+          </button>
+        ))
+      ) : (
+        <p>No shortages forecast.</p>
+      )}
+      {!!rows.length && (
+        <>
+          <h2>Competition history</h2>
+          <p>
+            Compare participation and average cumulative points across your
+            competitions. Rubrics may vary.
+          </p>
+          {table(
+            [
+              "Competition",
+              "Date",
+              "Sign-ups",
+              "Institutions",
+              "Scored",
+              "Mean points",
+            ],
+            rows.map((x) => [
+              x.name,
+              x.date,
+              x.registrations,
+              x.institutions,
+              x.scored + " / " + x.matches,
+              x.average ?? "—",
+            ]),
+          )}
+        </>
+      )}
+      {e.autoAdvance && (
+        <Btn onClick={() => run({ op: "advance" })}>
+          Retry knockout progression
+        </Btn>
+      )}
+    </Page>
+  );
+}
+
+function Billing() {
+  async function open(op, plan) {
+    try {
+      const r = await request({ op, plan });
+      location.assign(r.url);
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+  return (
+    <Page title="Billing">
+      <Card title={e.org} actions={badge(e.billing?.status || "Pilot")}>
+        <div className="content">
+          <p>
+            Stripe hosts checkout, invoices and subscription management. Review
+            the price and currency before confirming payment.
+          </p>
+          {e.plans?.length ? (
+            <div className="actions">
+              {e.plans.map((plan) => (
+                <Btn key={plan} primary onClick={() => open("checkout", plan)}>
+                  {plan === "society"
+                    ? "Society subscription"
+                    : "Single event licence"}
+                </Btn>
+              ))}
+            </div>
+          ) : (
+            <p>
+              {e.who
+                ? "Only the workspace owner can manage billing."
+                : "Checkout is disabled. Configure Stripe prices and credentials on the server."}
+            </p>
+          )}
+          <div className="toolbar">
+            {e.pendingCheckout && (
+              <Btn onClick={() => run({ op: "refreshBilling" })}>
+                Check payment
+              </Btn>
+            )}
+            {e.billing?.invoice && (
+              <a href={e.billing.invoice} target="_blank" rel="noreferrer">
+                Invoice
+              </a>
+            )}
+            {e.billing?.status && (
+              <Btn onClick={() => open("portal")}>Manage billing</Btn>
+            )}
+          </div>
+        </div>
+      </Card>
+    </Page>
+  );
+}
+
+function brief() {
+  if (!rounds().length) return newSlot();
+  show(
+    "Upload brief",
+    <Form
+      submit="Upload"
+      onSave={async (d) => {
+        if (d.file.size > 20 * 1024 * 1024)
+          return toast("Maximum file size is 20 MB");
+        const reader = new FileReader();
+        reader.onload = () =>
+          run({
+            op: "upload",
+            name: d.file.name,
+            data: reader.result.split(",")[1],
+            side: d.side,
+            round: d.round.startsWith("slot:")
+              ? slot(d.round.slice(5)).round
+              : d.round.slice(6),
+            slot: d.round.startsWith("slot:") ? d.round.slice(5) : null,
+            release: d.release,
+          });
+        reader.readAsDataURL(d.file);
+      }}
+    >
+      <Field
+        name="round"
+        label="Release for"
+        options={Object.fromEntries([
+          ...rounds().map((r) => ["round:" + r, r + " · All slots"]),
+          ...e.slots.map((s) => ["slot:" + s.id, s.round + " · " + when(s)]),
+        ])}
+      />
+      <Field
+        name="side"
+        label="Audience"
+        options={["General", "A", "B", "C", "Judge only"]}
+      />
+      <Field
+        name="release"
+        label={"Release · " + e.zone + " (blank for immediate)"}
+        type="datetime-local"
+        required={false}
+      />
+      <Field name="file" label="File · up to 20 MB" type="file" />
+    </Form>,
+  );
+}
+function files(rows) {
+  return table(
+    ["File", "Round", "Audience", "Release", ""],
+    rows.map((b) => [
+      b.name,
+      b.round + (b.slot && slot(b.slot) ? " · " + when(slot(b.slot)) : ""),
+      badge(b.side),
+      b.release.replace("T", " "),
+      <Icon
+        icon={Download}
+        title="Download"
+        onClick={() => download(b.url, b.name)}
+      />,
+    ]),
+  );
+}
+function Briefs() {
+  return (
+    <Page
+      title="Briefs"
+      actions={
+        <Btn primary icon={Upload} onClick={brief}>
+          Upload brief
+        </Btn>
+      }
+    >
+      <p>
+        Competitors can access general material and their assigned side only.
+        Judges receive all released material for their rounds.
+      </p>
+      {files(e.briefs)}
+    </Page>
+  );
+}
+function Rubric() {
+  const [rows, set] = useState(e.rubric);
+  return (
+    <Form
+      onSave={(d) =>
+        run({
+          op: "rubric",
+          rows: rows.map((r, i) =>
+            Object.fromEntries(
+              ["name", "part", "max", "description"].map((k) => [k, d[k + i]]),
+            ),
+          ),
+        })
+      }
+    >
+      {rows.map((r, i) => (
+        <fieldset key={r.key || r.name + i}>
+          <div className="two">
+            <Field name={"part" + i} label="Part" value={r.part} />
+            <Field name={"name" + i} label="Criterion" value={r.name} />
+            <Field
+              name={"max" + i}
+              label="Max points"
+              type="number"
+              value={r.max}
+            />
+            <Field
+              name={"description" + i}
+              label="Band descriptors"
+              value={r.description}
+              required={false}
+            />
+          </div>
+          <Btn icon={Trash2} onClick={() => set(rows.filter((x) => x !== r))}>
+            Remove
+          </Btn>
+        </fieldset>
+      ))}
+      <Btn
+        icon={Plus}
+        onClick={() => set([...rows, { key: Date.now(), max: 10 }])}
+      >
+        Criterion
+      </Btn>
+    </Form>
+  );
+}
+function sheet(m, j) {
+  const old = m.sheets?.[j];
+  show(
+    "Score sheet · " + slot(m.slot).round,
+    <Form
+      submit="Submit scores"
+      onSave={(d) =>
+        run({
+          op: "score",
+          id: m.id,
+          judge: j,
+          notes: d.notes,
+          scores: Object.fromEntries(
+            m.teams.map((k) => [
+              k,
+              {
+                values: e.rubric.map((_, i) => d[k + i]),
+                deduction: d[k + "d"],
+                feedback: d[k + "f"],
+              },
+            ]),
+          ),
+        })
+      }
+    >
+      {m.teams.map((k) => (
+        <fieldset key={k}>
+          <legend>{m.names?.[k] || team(k)}</legend>
+          {e.rubric.map((r, i) => (
+            <div key={i} className="score">
+              <div>
+                {r.part} · {r.name}
+                <small>{r.description}</small>
+              </div>
+              <Field
+                name={k + i}
+                type="number"
+                min="0"
+                max={r.max}
+                step=".5"
+                placeholder={"/ " + r.max}
+                value={old?.scores[k].values[i]}
+              />
+            </div>
+          ))}
+          <Field
+            name={k + "d"}
+            type="number"
+            label="Ethics deduction"
+            min="0"
+            value={old?.scores[k].deduction || 0}
+          />
+          <Field
+            name={k + "f"}
+            type="textarea"
+            label="Feedback"
+            required={e.feedback}
+            value={old?.scores[k].feedback}
+          />
+        </fieldset>
+      ))}
+      <Field
+        name="notes"
+        type="textarea"
+        label="Private organiser notes"
+        required={false}
+        value={old?.notes}
+      />
+    </Form>,
+    true,
+  );
+}
+function Scoring() {
+  const [missing, set] = useState(false);
+  const rows = e.matches.filter((m) => !missing || m.status === "Done");
+  return (
+    <Page
+      title="Scoring"
+      actions={
+        <>
+          <Btn icon={Upload} onClick={() => loadCSV("scores")}>
+            Import
+          </Btn>
+          <Btn
+            icon={Download}
+            onClick={() =>
+              csv(
+                e.matches.flatMap((m) =>
+                  m.judges.flatMap((j) =>
+                    m.teams.map((k) => {
+                      const sc = m.sheets[j]?.scores[k];
+                      return {
+                        match_id: m.id,
+                        team_id: k,
+                        judge_id: j,
+                        team: team(k),
+                        judge: judge(j),
+                        round: slot(m.slot).round,
+                        ...Object.fromEntries(
+                          e.rubric.map((r, i) => [
+                            "criterion_" + (i + 1),
+                            sc?.values[i] ?? "",
+                          ]),
+                        ),
+                        feedback: sc?.feedback || "",
+                        deduction: sc?.deduction || 0,
+                      };
+                    }),
+                  ),
+                ),
+              )
+            }
+          >
+            CSV
+          </Btn>
+          <Btn primary onClick={() => show("Scoring rubric", <Rubric />, true)}>
+            Edit rubric
+          </Btn>
+        </>
+      }
+    >
+      <div className="toolbar">
+        <button className="link" onClick={() => set(!missing)}>
+          {missing
+            ? "Show all matches"
+            : "Missing scores (" +
+              e.matches.filter((m) => m.status === "Done").length +
+              ")"}
+        </button>
+        <small>
+          {e.rubric.reduce((sum, r) => sum + r.max, 0)} points ·{" "}
+          {e.rubric.length} criteria
+        </small>
+      </div>
+      {table(
+        ["Match", "Status", "Score sheets", ""],
+        rows.map((m) => [
+          <>
+            <b>{m.teams.map(team).join(" vs ")}</b>
+            <small>
+              {slot(m.slot).round} · {when(slot(m.slot))}
+            </small>
+            {m.incidents.map((x) => (
+              <p key={x}>{x}</p>
+            ))}
+          </>,
+          badge(m.status),
+          <div className="actions">
+            {m.judges.map((j) => (
+              <Btn
+                key={j}
+                onClick={() => sheet(m, j)}
+                icon={m.sheets[j] ? Check : SquarePen}
+              >
+                {judge(j)}
+              </Btn>
+            ))}
+          </div>,
+          m.status === "Done" && (
+            <Btn onClick={() => run({ op: "chase", id: m.id })}>Remind</Btn>
+          ),
+        ]),
+      )}
+    </Page>
+  );
+}
+function Results() {
+  const [r, set] = useState(""),
+    rows = r ? e.roundResults[r] : e.results;
+  return (
+    <Page
+      title="Results"
+      actions={
+        <>
+          <Btn icon={Download} onClick={() => csv(rows)}>
+            CSV
+          </Btn>
+          <Btn
+            icon={Download}
+            onClick={() =>
+              download(
+                "/api/results.pdf?round=" + encodeURIComponent(r),
+                "results.pdf",
+              )
+            }
+          >
+            PDF
+          </Btn>
+          {admin() && (
+            <Btn
+              primary
+              disabled={e.published}
+              onClick={() =>
+                confirmAction(
+                  "Publish standings?",
+                  "Share results and anonymous feedback with participants, and prepare email drafts.",
+                  { op: "publish" },
+                )
+              }
+            >
+              {e.published ? "Published" : "Publish results"}
+            </Btn>
+          )}
+        </>
+      }
+    >
+      {e.roundResults && (
+        <div className="toolbar">
+          <select value={r} onChange={(ev) => set(ev.target.value)}>
+            <option value="">All rounds</option>
+            {rounds().map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </div>
+      )}
+      {table(
+        ["Rank", "Team", "Played", "Best", "Total points"],
+        rows.map((t, i) => [
+          i + 1,
+          t.name,
+          t.played,
+          t.best,
+          <b>{t.points}</b>,
+        ]),
+      )}
+    </Page>
+  );
+}
+function compose() {
+  show("New message", <Composer />, true);
+}
+function Composer() {
+  const [body, set] = useState("");
+  return (
+    <Form submit="Prepare drafts" onSave={(d) => run({ op: "compose", ...d })}>
+      <Field
+        name="audience"
+        label="Recipients"
+        options={{
+          Competitors: "All competitors",
+          Judges: "All judges",
+          ...slotNames(),
+        }}
+      />
+      <Field
+        name="template"
+        label="Template"
+        options={["", ...Object.keys(e.templates)]}
+        required={false}
+        onChange={(ev) => set(e.templates[ev.target.value] || "")}
+      />
+      <Field name="subject" label="Subject" />
+      <label>
+        Message
+        <textarea
+          rows={8}
+          name="body"
+          required
+          value={body}
+          onChange={(ev) => set(ev.target.value)}
+        />
+      </label>
+      <small>
+        {
+          "{first_name} {partner_name} {partner_email} {event} {slot} {meeting_link} {judge_names} {brief_release} {link} · {if:solo}Text{end} · conditions include partner, judge and weekday names in lowercase."
+        }
+      </small>
+      <Btn
+        onClick={() =>
+          body
+            ? openForm(
+                "Save template",
+                "template",
+                [["name", "Template name"]],
+                {},
+                { body },
+              )
+            : toast("Enter a message first")
+        }
+      >
+        Save as template
+      </Btn>
+    </Form>
+  );
+}
+function Communications() {
+  const [sent, set] = useState(false),
+    [ids, pick] = useState([]);
+  const rows = sent ? e.sent : e.drafts,
+    chosen = rows.filter((x) => ids.includes(x.id));
+  const preview = (messages) =>
+    show(
+      sent ? "Delivery log" : "Review messages",
+      <>
+        {messages.map((m) => (
+          <fieldset key={m.id}>
+            <legend>{m.email}</legend>
+            <b>{m.subject}</b>
+            <p className="message">{m.body}</p>
+            {m.match && <small>Calendar invite · {m.slot}</small>}
+          </fieldset>
+        ))}
+        {!sent && (
+          <>
+            <p>
+              {e.delivery
+                ? "Approval sends these messages to the recipients above."
+                : "Delivery is disabled. Configure a verified email provider before sending."}
+            </p>
+            <Btn
+              primary
+              disabled={!e.delivery}
+              onClick={() => run({ op: "send", messages })}
+            >
+              Approve & send {messages.length}
+            </Btn>
+          </>
+        )}
+      </>,
+      true,
+    );
+  return (
+    <Page
+      title="Communications"
+      actions={
+        <Btn primary icon={Plus} onClick={compose}>
+          Compose
+        </Btn>
+      }
+    >
+      <div className="toolbar">
+        <Btn onClick={() => set(!sent)}>
+          {sent ? "Back to drafts" : "Sent (" + e.sent.length + ")"}
+        </Btn>
+        {!sent && (
+          <>
+            <Btn
+              onClick={() =>
+                pick(chosen.length ? [] : rows.slice(0, 25).map((x) => x.id))
+              }
+            >
+              {chosen.length ? "Deselect" : "Select up to 25"}
+            </Btn>
+            <Btn
+              disabled={!chosen.length}
+              onClick={() =>
+                confirmAction(
+                  "Discard selected drafts?",
+                  chosen.length + " messages will be removed.",
+                  { op: "discard", ids },
+                )
+              }
+            >
+              Discard
+            </Btn>
+            <Btn disabled={!chosen.length} onClick={() => preview(chosen)}>
+              Review ({chosen.length})
+            </Btn>
+          </>
+        )}
+      </div>
+      {table(
+        ["", "Recipient", "Subject", "Status", ""],
+        rows.map((m) => [
+          !sent && (
+            <input
+              type="checkbox"
+              checked={ids.includes(m.id)}
+              onChange={(ev) =>
+                pick(
+                  ev.target.checked
+                    ? [...ids, m.id]
+                    : ids.filter((k) => k !== m.id),
+                )
+              }
+            />
+          ),
+          m.email,
+          m.subject,
+          badge(sent ? "Accepted" : "Draft", sent ? "green" : "orange"),
+          <Btn onClick={() => preview([m])}>Preview</Btn>,
+        ]),
+      )}
+    </Page>
+  );
+}
+function History() {
+  return (
+    <Page title="Activity">
+      {table(
+        ["Date", "Activity"],
+        e.activity.map((a) => [a.time.replace("T", " "), a.text]),
+      )}
+    </Page>
+  );
+}
+function Integrations() {
+  async function connect(provider) {
+    try {
+      const r = await request({ op: "connect", provider });
+      location.href = r.url;
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+  return (
+    <fieldset>
+      <legend>Connected accounts</legend>
+      <small>Event ID · {e.id}</small>
+      <div className="actions">
+        <Video size={18} />
+        <b>Accord video</b>
+        {badge("Built in", "green")}
+      </div>
+      <small>
+        Every match has a private room. Judges and organisers admit competitors,
+        control the timer and open team caucuses. No recording.
+      </small>
+      {Object.entries(e.providers).map(([name, status]) => (
+        <div key={name} className="actions">
+          <b>Gmail</b>
+          <span className="spacer" />
+          {status === "Connected" ? (
+            <>
+              <Btn
+                onClick={() =>
+                  confirmAction(
+                    "Disconnect " + name + "?",
+                    "Revoke this event’s access.",
+                    { op: "disconnect", provider: name },
+                  )
+                }
+              >
+                Disconnect
+              </Btn>
+            </>
+          ) : (
+            <Btn
+              onClick={() =>
+                status === "Connect"
+                  ? connect(name)
+                  : show(
+                      "Connect " + name,
+                      <p>
+                        Configure APP_URL, {name.toUpperCase()}_CLIENT_ID and{" "}
+                        {name.toUpperCase()}_CLIENT_SECRET on the server.
+                        Register the callback /api/oauth/{name} with the
+                        provider.
+                      </p>,
+                    )
+              }
+            >
+              {status}
+            </Btn>
+          )}
+        </div>
+      ))}
+    </fieldset>
+  );
+}
+function Config() {
+  return (
+    <Page
+      title="Settings"
+      actions={
+        <Btn
+          icon={Plus}
+          onClick={() =>
+            openForm("Create private link", "link", [
+              ["name", "Name"],
+              ["role", "Access", ["Organiser", "Helper", "Sponsor"]],
+            ])
+          }
+        >
+          Invite staff
+        </Btn>
+      }
+    >
+      <Launch />
+      <Integrations />
+      <p>
+        Private links grant access to anyone who holds them. Store a personal
+        organiser link to reopen this workspace on another device.
+      </p>
+      {!!e.links.length &&
+        table(
+          ["Name", "Role", "Access"],
+          e.links.map((x) => [
+            x.name,
+            x.role,
+            <div className="actions">
+              <Btn icon={Copy} onClick={() => copyLink(x.token)}>
+                Copy link
+              </Btn>
+              <Btn onClick={() => run({ op: "revoke", id: x.id })}>Revoke</Btn>
+            </div>,
+          ]),
+        )}
+      <Form
+        onSave={(d) =>
+          run({
+            op: "settings",
+            ...d,
+            size: +d.size,
+            panel: +d.panel,
+            seeds: +d.seeds,
+          })
+        }
+        cancel={false}
+        submit="Save settings"
+      >
+        <div className="two">
+          {Object.entries({
+            name: "Competition",
+            org: "Organisation",
+            cohosts: "Co-host universities",
+            brand: "Portal brand",
+            accent: "Brand colour",
+            welcome: "Welcome message",
+            autoAdvance: "Auto-advance knockout winners",
+            seeds: "First knockout · seeds",
+            sponsor: "Sponsor",
+            location: "Location",
+            format: "Format",
+            mode: "Venue type",
+            zone: "Time zone",
+            size: "Team size",
+            start: "Start date",
+            end: "End date",
+            cutoff: "Registration cut-off",
+            deadline: "Partner deadline",
+            panel: "Judges per match",
+            tie: "Tie-break",
+            retention: "Retention (months)",
+            signature: "Email signature",
+            feedback: "Require written feedback",
+            open: "Registration open",
+          }).map(([k, label]) => (
+            <Field
+              key={k}
+              name={k}
+              label={label}
+              value={e[k] ?? { seeds: 8, accent: "#6b4be5" }[k]}
+              required={
+                ![
+                  "cutoff",
+                  "deadline",
+                  "sponsor",
+                  "location",
+                  "cohosts",
+                  "brand",
+                  "welcome",
+                ].includes(k)
+              }
+              options={
+                {
+                  seeds: [2, 4, 8, 16, 32, 64],
+                  format: ["Negotiation", "Moot", "M&A"],
+                  mode: ["In person", "Online", "Hybrid"],
+                  size: [1, 2, 3],
+                  panel: [1, 2],
+                  tie: { first: "First criterion", best: "Best match" },
+                }[k]
+              }
+              type={
+                {
+                  accent: "color",
+                  autoAdvance: "checkbox",
+                  start: "date",
+                  end: "date",
+                  cutoff: "datetime-local",
+                  deadline: "datetime-local",
+                  retention: "number",
+                  feedback: "checkbox",
+                  open: "checkbox",
+                }[k]
+              }
+            />
+          ))}
+        </div>
+      </Form>
+    </Page>
+  );
+}
+function Portal() {
+  if (e.role === "Registration")
+    return e.open &&
+      e.current.slice(0, 10) <= e.end &&
+      (!e.cutoff || e.current < e.cutoff) ? (
+      <Registration />
+    ) : (
+      <Empty>Registration closed</Empty>
+    );
+  if (e.role === "Sponsor")
+    return (
+      <>
+        <p>
+          {e.count} registrations · {e.universities} institutions · {e.hours}{" "}
+          judge hours · {rounds().length} rounds
+        </p>
+        <Btn
+          icon={Download}
+          onClick={() => download("/api/report", "report.pdf")}
+        >
+          Download report
+        </Btn>
+        {e.results && <Results />}
+      </>
+    );
+  const p = e.me;
+  return (
+    <>
+      <h2>{p.name}</h2>
+      {e.role === "Competitor" && e.results && (
+        <Btn
+          icon={Download}
+          onClick={() => download("/api/certificates", "certificate.pdf")}
+        >
+          Certificate
+        </Btn>
+      )}
+      <div className="actions">
+        <Btn
+          onClick={() =>
+            show(
+              "Update availability",
+              <Form
+                onSave={(d) => run({ op: "availability", slots: selected(d) })}
+              >
+                <Availability value={p.slots} />
+              </Form>,
+            )
+          }
+        >
+          Change availability
+        </Btn>
+        {e.role === "Judge" ? (
+          <Btn disabled={p.checked} onClick={() => run({ op: "checkin" })}>
+            {p.checked ? "Checked in" : "Check in"}
+          </Btn>
+        ) : (
+          <>
+            <Btn
+              onClick={() =>
+                openForm("Solo participation", "choice", [
+                  ["mode", "Choose if unpaired", ["Pair me", "Solo"]],
+                ])
+              }
+            >
+              Solo options
+            </Btn>
+            <Btn onClick={() => withdraw(p)}>Withdraw</Btn>
+          </>
+        )}
+      </div>
+      {e.matches.map((m) => (
+        <fieldset key={m.id}>
+          <legend>
+            {slot(m.slot).round} · {when(slot(m.slot))}
+          </legend>
+          <h3>
+            {m.teams.map((k, i) => "ABC"[i] + ": " + m.names[k]).join(" vs ")}
+          </h3>
+          <p>
+            {m.panel.join(", ")} · <Room room={m.room} />
+          </p>
+          <div className="actions">
+            <Join m={m} />
+            {m.hasAgreement && (
+              <Btn
+                onClick={async () => {
+                  try {
+                    const doc = await request(null, "/api/agreement/" + m.id);
+                    show(
+                      "Agreement · Version " + doc.revision,
+                      <>
+                        <p
+                          style={{
+                            whiteSpace: "pre-wrap",
+                            overflowWrap: "anywhere",
+                          }}
+                        >
+                          {doc.text}
+                        </p>
+                        {doc.sides.map((side) => (
+                          <p key={side}>
+                            {side} · {doc.signed[side] || "Pending"}
+                          </p>
+                        ))}
+                      </>,
+                    );
+                  } catch (err) {
+                    toast(err.message);
+                  }
+                }}
+              >
+                View terms
+              </Btn>
+            )}
+            <Btn onClick={() => download("/api/calendar/" + m.id, "match.ics")}>
+              Calendar
+            </Btn>
+            {e.role === "Judge" && (
+              <>
+                <Btn onClick={() => incident(m)}>Incident</Btn>
+                <Btn
+                  primary
+                  disabled={m.submitted}
+                  onClick={() => sheet(m, p.id)}
+                >
+                  {m.submitted ? "Submitted" : "Score sheet"}
+                </Btn>
+              </>
+            )}
+          </div>
+          {m.feedback?.map((t, i) => (
+            <p key={i}>{t}</p>
+          ))}
+        </fieldset>
+      ))}
+      <h2>Released briefs</h2>
+      {files(e.briefs)}
+      {e.role === "Judge" &&
+        table(
+          ["Part", "Criterion", "Max", "Description"],
+          e.rubric.map((r) => [r.part, r.name, r.max, r.description]),
+        )}
+      {e.results && <Results />}
+    </>
+  );
+}
+createRoot(document.getElementById("root")).render(<App />);
