@@ -161,7 +161,7 @@ function Brand() {
         <path d="M1 25 13 4Q16-1 19 4l3 5-11 19H4Q0 28 1 25" />
         <path d="M14 28 23.6 12 31 25Q32 28 28 28Z" fill="#a28df9" />
       </svg>
-      {e?.brand || "Accord"}
+      {e?.brand || "Negotiate!"}
     </div>
   );
 }
@@ -515,7 +515,7 @@ function App() {
       "--purple",
       result.accent || "#6b4be5",
     );
-    document.title = (result.brand || "Accord") + " · " + result.name;
+    document.title = (result.brand || "Negotiate!") + " · " + result.name;
     const seen = localStorage.getItem(
       "notifications." + result.id + "." + result.who,
     );
@@ -1036,7 +1036,7 @@ function listingDialog() {
     e.listed ? "Manage listing" : "List competition",
     <>
       <p>
-        These details will be visible to anyone visiting Accord. Only include
+        These details will be visible to anyone visiting Negotiate!. Only include
         public information.
       </p>
       <h3>{e.name}</h3>
@@ -1095,7 +1095,7 @@ function Launch() {
           {expired
             ? "Competition ended"
             : e.listed
-              ? "Listed on Accord"
+              ? "Listed on Negotiate!"
               : "Private competition"}
         </b>
         <small>
@@ -1815,7 +1815,7 @@ function Join({ m }) {
   );
 }
 function Room({ room }) {
-  return room && !/^https?:/.test(room) ? room : "Accord video";
+  return room && !/^https?:/.test(room) ? room : "Negotiate! video";
 }
 function MatchList({ matches, direct = false }) {
   return (
@@ -3200,7 +3200,7 @@ function Integrations() {
       <small>Event ID · {e.id}</small>
       <div className="actions">
         <Video size={18} />
-        <b>Accord video</b>
+        <b>Negotiate! video</b>
         {badge("Built in", "green")}
       </div>
       <small>

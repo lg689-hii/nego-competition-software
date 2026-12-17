@@ -1,8 +1,8 @@
-# Accord · University competition marketplace
+# Negotiate! · University competition marketplace
 
 Students can discover and register for negotiations, moots and M&A competitions. Each university society can create its own workspace, publish selected events and manage the draw, video rooms, judging and results. The same deployment can serve several societies.
 
-## Run Accord
+## Run Negotiate!
 
 Use Node 24 and Python 3.12. From the repository root run
 

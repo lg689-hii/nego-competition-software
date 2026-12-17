@@ -1,4 +1,4 @@
-# Hosting Accord on Cloudflare
+# Hosting Negotiate! on Cloudflare
 
 The local demo requires no account. A public deployment requires an account with the chosen services enabled and may incur costs. Use a staging hostname and synthetic records first. The commands below create real resources or publish changes unless marked as a dry run.
 

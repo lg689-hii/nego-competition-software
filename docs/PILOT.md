@@ -1,4 +1,4 @@
-# Accord pilot guide
+# Negotiate! pilot guide
 
 Use synthetic data until you have completed access, privacy and provider reviews. No external accounts are needed to try the local workflow.
 

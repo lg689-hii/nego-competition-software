@@ -1,4 +1,4 @@
-// Users authenticate with Accord. Only the Worker can issue a room ticket.
+// Users authenticate with Negotiate!. Only the Worker can issue a room ticket.
 export { NegotiationRoom } from "./room.js";
 
 const json = (body, status = 200) =>
@@ -8,7 +8,7 @@ async function origin(request, env) {
   const incoming = new URL(request.url);
   if (env.API) return env.API.getByName("competition").fetch(request);
   if (!env.ACCORD_ORIGIN)
-    return json({ detail: "Configure the Accord API origin." }, 503);
+    return json({ detail: "Configure the Negotiate! API origin." }, 503);
   const url = new URL(env.ACCORD_ORIGIN);
   if (url.protocol !== "https:" && url.hostname !== "127.0.0.1")
     return json({ detail: "HTTPS origin required." }, 503);

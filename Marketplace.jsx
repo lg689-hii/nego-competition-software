@@ -91,7 +91,7 @@ function Auth({ page, move, market, request }) {
       ? "Workspace key"
       : reset
         ? "Reset your password"
-        : "Sign in to Accord";
+        : "Sign in to Negotiate!";
   async function submit(ev) {
     ev.preventDefault();
     if (busy) return;
@@ -514,7 +514,7 @@ export default function Marketplace({ Brand, request }) {
           </div>
         )}
         <div className="mk-foot">
-          <b>Accord</b>
+          <b>Negotiate!</b>
           <span>University competition platform</span>
           <button onClick={() => move("privacy")}>Privacy &amp; access</button>
         </div>
@@ -604,7 +604,7 @@ export default function Marketplace({ Brand, request }) {
                 deletion.
               </p>
               <p>
-                Accord stores saved event IDs, workspace preferences and
+                Negotiate! stores saved event IDs, workspace preferences and
                 notification read status on this device. Sign-in uses a session
                 cookie. Owner sessions last one day. Keep private participant
                 and staff links confidential.

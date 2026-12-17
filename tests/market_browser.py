@@ -54,7 +54,7 @@ with sync_playwright() as pw:
         fill(host, "summary", "This sample competition is open to law students.")
         host.locator(".modal input[name=open]").check()
         click(host, "Publish listing")
-        host.get_by_text("Listed on Accord", exact=True).wait_for()
+        host.get_by_text("Listed on Negotiate!", exact=True).wait_for()
         print("onboarding, scheduling and publication OK")
         guest.reload()
         guest.get_by_label("Search competitions").fill(nonce)
