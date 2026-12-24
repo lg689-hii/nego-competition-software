@@ -157,6 +157,91 @@ with sync_playwright() as pw:
     )
     phone.close()
     print("Score drafts OK")
+    # Screens keep their address through reload, Back, Forward and a meeting.
+    def at(p, name):
+        p.locator("header b", has_text=name).wait_for()
+        p.locator("main h1", has_text=name).wait_for()
+        p.wait_for_function("name => document.title.startsWith(name + ' · ')", arg=name)
+
+    def open_page(p, name):
+        p.locator("nav button", has_text=name).click()
+        at(p, name)
+
+    open_page(page, "Teams")
+    assert page.evaluate("document.activeElement.tagName") == "H1"
+    open_page(page, "Judges")
+    page.reload()
+    at(page, "Judges")
+    page.go_back()
+    at(page, "Teams")
+    page.go_forward()
+    at(page, "Judges")
+    page.go_back()
+    # Back closes an open dialog, and still protects unsaved edits.
+    click("Create")
+    page.locator(".modal").wait_for()
+    page.go_back()
+    page.locator(".modal").wait_for(state="hidden")
+    at(page, "Teams")
+    open_page(page, "Registration")
+    click("Add competitor")
+    field("name").fill("Unsaved")
+    page.go_back()
+    page.get_by_text("Discard your changes?").wait_for()
+    click("Discard")
+    at(page, "Registration")
+    open_page(page, "Live control")
+    page.get_by_role("link", name="Join meeting").first.click()
+    page.locator(".vc-pre").wait_for()
+    click("Back")
+    at(page, "Live control")
+    page.go_back()
+    at(page, "Registration")
+    # A helper link keeps its token and cannot open an organiser screen.
+    page.evaluate(
+        """() => fetch("/api/action", { method: "POST",
+          headers: { "X-Accord": "1", "Content-Type": "application/json" },
+          body: JSON.stringify({ op: "link", name: "Usher", role: "Helper" }) })"""
+    )
+    page.reload()
+    token = page.evaluate(
+        """() => fetch("/api/state", { headers: { "X-Accord": "1" } })
+          .then((r) => r.json()).then((s) => s.links.at(-1).token)"""
+    )
+    helper = b.new_context(viewport={"width": 1280, "height": 860}).new_page()
+    helper.set_default_timeout(12000)
+    helper.on("pageerror", lambda e: errors.append(str(e)))
+    helper.goto(
+        "http://127.0.0.1:" + os.getenv("PORT", "3000") + "/?page=settings#" + token
+    )
+    helper.locator(".hero").wait_for()
+    open_page(helper, "Judges")
+    helper.reload()
+    at(helper, "Judges")
+    assert helper.url.endswith("#" + token)
+    # On a phone, Back closes the sidebar. Leaving the site warns about edits.
+    helper.set_viewport_size({"width": 390, "height": 844})
+    helper.get_by_role("button", name="Toggle sidebar").click()
+    open_page(helper, "Teams")
+    helper.get_by_role("button", name="Toggle sidebar").click()
+    helper.locator("nav").wait_for()
+    helper.go_back()
+    at(helper, "Judges")
+    helper.locator("nav").wait_for(state="hidden")
+    helper.close()
+    asked = []
+    phone = b.new_context(viewport={"width": 390, "height": 844}).new_page()
+    phone.on("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+    phone.goto(page.url.split("?")[0] + "?demo=1")
+    phone.get_by_role("button", name="Create", exact=True).click()
+    phone.get_by_role("button", name="Task", exact=True).click()
+    phone.locator('[name="title"]').fill("Unsaved")
+    phone.close(run_before_unload=True)
+    page.wait_for_timeout(500)
+    assert asked == ["beforeunload"]
+    assert phone.locator('[name="title"]').input_value() == "Unsaved"
+    phone.context.close()
+    print("Navigation OK")
     page.locator(".switch").click()
     click("New competition")
     field("name").fill("Example event")

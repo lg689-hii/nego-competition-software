@@ -78,6 +78,29 @@ const nav = {
   Activity: Activity,
   Settings: Settings,
 };
+// Each workspace screen has its own address, so reload, Back and shared links
+// work. Private staff links keep their token in the fragment.
+const slug = (name) => name.toLowerCase().replace(/[^a-z]+/g, "-");
+const helperPages = Object.keys(nav).filter((_, i) =>
+  [0, 1, 2, 3, 4, 6].includes(i),
+);
+const canOpen = (name) => e?.role !== "Helper" || helperPages.includes(name);
+function currentPage() {
+  const query = new URLSearchParams(location.search);
+  if (query.has("billing")) return "Billing";
+  return (
+    Object.keys(nav).find((name) => slug(name) === query.get("page")) ||
+    "Overview"
+  );
+}
+function pageUrl(name) {
+  const query = new URLSearchParams(location.search);
+  query.delete("billing");
+  if (!location.hash && !query.has("demo")) query.set("workspace", "1");
+  query.set("page", slug(name));
+  return "/?" + query + location.hash;
+}
+let address = location.href;
 const headers = () => ({
   "X-Accord": "1",
   "X-Base": location.origin,
@@ -345,7 +368,12 @@ function Modal({ title, wide, status, children }) {
     el.showModal();
     (el.querySelector("[data-focus]") || el.querySelector("h2")).focus();
     el.addEventListener("close", closed);
+    // Back or reload can leave the site, where the dialog cannot ask first.
+    window.onbeforeunload = (ev) => {
+      if (edited.current) ev.preventDefault();
+    };
     return () => {
+      window.onbeforeunload = null;
       el.removeEventListener("close", closed);
       el.close();
     };
@@ -420,6 +448,7 @@ function confirmAction(title, text, data) {
   );
 }
 function selectEvent(id) {
+  window.onbeforeunload = null;
   localStorage.event = id;
   location.assign("/?workspace=1");
 }
@@ -584,9 +613,7 @@ function App() {
     localStorage.theme = theme;
   }, [theme]);
   const [data, setData] = useState(),
-    [page, setPage] = useState(
-      location.search.includes("billing=") ? "Billing" : "Overview",
-    ),
+    [page, setPage] = useState(currentPage),
     [modal, setModal] = useState(),
     [note, setNote] = useState(""),
     [busy, setBusy] = useState(false),
@@ -600,6 +627,8 @@ function App() {
     else next();
   };
   go = (x) => {
+    if (x !== page) history.pushState(null, "", pageUrl(x));
+    address = location.href;
     setPage(x);
     close();
     if (innerWidth < 900) setFold(false);
@@ -616,7 +645,6 @@ function App() {
       "--purple",
       result.accent || "#6b4be5",
     );
-    document.title = (result.brand || "Accord") + " · " + result.name;
     const seen = localStorage.getItem(
       "notifications." + result.id + "." + result.who,
     );
@@ -681,7 +709,8 @@ function App() {
     reload()
       .then(() => {
         if (location.search === "?billing=success" && !location.hash) {
-          history.replaceState(null, "", "/");
+          history.replaceState(null, "", pageUrl("Billing"));
+          address = location.href;
           run({ op: "refreshBilling" });
         }
       })
@@ -700,8 +729,21 @@ function App() {
         show("Search", <SearchBox />);
       }
     }
+    function onBack() {
+      if (innerWidth < 900) setFold(false);
+      if (document.querySelector("dialog.modal[open]")) {
+        // Back closes an open dialog first, as people expect on a phone.
+        history.pushState(null, "", address);
+        dismiss();
+        return;
+      }
+      address = location.href;
+      setPage(currentPage());
+    }
     window.addEventListener("keydown", keys);
+    window.addEventListener("popstate", onBack);
     return () => {
+      window.removeEventListener("popstate", onBack);
       window.removeEventListener("keydown", keys);
       window.removeEventListener("pageshow", onPage);
     };
@@ -717,6 +759,28 @@ function App() {
     const t = setInterval(() => reload().catch(() => {}), 15000);
     return () => clearInterval(t);
   }, [page, modal, busy, data]);
+  const staff = data && (admin() || e.role === "Helper");
+  const screen = canOpen(page) ? page : "Overview";
+  const shown = useRef();
+  useEffect(() => {
+    if (!data) return;
+    document.title = [
+      new URLSearchParams(location.search).has("meeting")
+        ? "Meeting"
+        : staff && screen,
+      e.name,
+      e.brand || "Accord",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    // Tell screen readers about a new screen by moving focus to its heading.
+    if (staff && shown.current && shown.current !== screen) {
+      const heading = document.querySelector("main h1");
+      heading?.setAttribute("tabindex", "-1");
+      heading?.focus({ preventScroll: true });
+    }
+    shown.current = screen;
+  }, [data, screen]);
   if (isMarket) return <Marketplace request={request} Brand={Brand} />;
   if (!data)
     return (
@@ -757,8 +821,18 @@ function App() {
   const meetingId = new URLSearchParams(location.search).get("meeting");
   if (meetingId) {
     const match = e.matches?.find((m) => m.id === meetingId);
-    const leave = () =>
-      location.replace(location.hash ? "/" + location.hash : "/?workspace=1");
+    const leave = () => {
+      // Go back when this tab opened the lobby, so history gains no duplicate.
+      const joined = sessionStorage.joined === meetingId;
+      sessionStorage.removeItem("joined");
+      if (joined && history.length > 1) return history.back();
+      const from = new URLSearchParams(location.search).get("page");
+      const query = new URLSearchParams({
+        ...(!location.hash && { workspace: "1" }),
+        ...(from && { page: from }),
+      }).toString();
+      location.replace("/" + (query && "?" + query) + location.hash);
+    };
     if (
       !match ||
       !["Judge", "Competitor", "Organiser"].includes(e.role) ||
@@ -808,8 +882,7 @@ function App() {
     Activity: History,
     Settings: Config,
   };
-  const Screen = screens[page];
-  const staff = admin() || e.role === "Helper";
+  const Screen = screens[screen];
   const alerts = staff
     ? [
         ...(e.warnings || []).map((w) => [w.text, w.page]),
@@ -875,13 +948,14 @@ function App() {
             </button>
             <nav>
               {Object.entries(nav).map(([name, I], i) =>
-                !admin() && ![0, 1, 2, 3, 4, 6].includes(i) ? null : (
+                !canOpen(name) ? null : (
                   <React.Fragment key={name}>
                     {[0, 6].includes(i) && (
                       <h4>{i ? "Operations" : "Competition"}</h4>
                     )}
                     <button
-                      className={page === name ? "active" : ""}
+                      className={screen === name ? "active" : ""}
+                      aria-current={screen === name ? "page" : undefined}
                       onClick={() => go(name)}
                     >
                       <I />
@@ -925,7 +999,7 @@ function App() {
               <span className="divider" />
               <span className="crumb">Workspace</span>
               <ChevronRight size={15} className="crumb" />
-              <b>{page}</b>
+              <b>{screen}</b>
               <div className="spacer" />
               {admin() && (
                 <button
@@ -1899,7 +1973,16 @@ function Join({ m }) {
   )
     return null;
   return (
-    <a className="btn primary" href={"/?meeting=" + m.id + location.hash}>
+    <a
+      className="btn primary"
+      onClick={() => (sessionStorage.joined = m.id)}
+      href={
+        "/?meeting=" +
+        m.id +
+        (admin() ? "&page=" + slug(currentPage()) : "") +
+        location.hash
+      }
+    >
       <Video size={16} />
       Join meeting
     </a>
