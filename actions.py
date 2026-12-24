@@ -2,6 +2,7 @@ import re
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import timeline
 from automation import on_withdrawal, re_pair
 from draw import available, check, find, generate, norm, overlap, pair, same, teams, uid
 from events import access, draft, log, members, now
@@ -11,7 +12,9 @@ def assigned(e, p):
     return [m for m in e["matches"] if p in members(e, m)]
 
 
-def register(e, a, judge, role, who):
+def register(e, a, judge, role, who, invited=False):
+    """invited: the email was verified and an invite code accepted, so registration
+    may proceed while the public form is closed, until the event ends."""
     staff = role in ["Organiser", "Helper"]
     rows = e["judges" if judge else "people"]
     email = norm(a["email"])
@@ -30,9 +33,8 @@ def register(e, a, judge, role, who):
     if not staff:
         check(
             not judge
-            and e["open"]
             and now(e)[:10] <= e["end"]
-            and (not e["cutoff"] or now(e) < e["cutoff"]),
+            and (invited or (e["open"] and (not e["cutoff"] or now(e) < e["cutoff"]))),
             "Registration closed.",
         )
         check(
@@ -280,7 +282,12 @@ def act(e, a, role, who):
             {"id": uid(), "name": a["name"], "role": a["role"], "token": access()}
         )
     elif op == "revoke":
-        e["links"].remove(find(e["links"], key))
+        old = find(e["links"], key)
+        e["links"].remove(old)
+        if old["role"] == "Organiser":
+            # Otherwise they could rejoin with the code they already know.
+            timeline.rotate(e, "Organiser")
+            msg = "Access revoked. The co-organiser invite code was replaced."
     elif op == "registrationStage":
         check(a["stage"] in ["New", "Review", "Confirmed"], "Unknown stage.")
         find(e["people"], key)["stage"] = a["stage"]
@@ -533,6 +540,29 @@ def act(e, a, role, who):
                         m,
                     )
             msg = "Review notices in Communications"
+    elif op == "announce":
+        author = next((x["name"] for x in e["links"] if x["id"] == who), "Organiser")
+        n = timeline.announce(e, a, author)
+        if a.get("email"):
+            audience = n["audience"]
+            targets = (
+                e["people"] if audience in ("Everyone", "Competitors") else []
+            ) + (e["judges"] if audience in ("Everyone", "Judges") else [])
+            for p in targets:
+                draft(e, p, n["title"], n["body"] + "\n\nYour pack: {link}")
+            msg = f"Notice posted · {len(targets)} emails drafted for approval"
+        else:
+            msg = "Notice posted to dashboards"
+    elif op == "unannounce":
+        e["notices"] = [n for n in e.get("notices", []) if n["id"] != key]
+        msg = "Notice removed"
+    elif op == "rotateInvite":
+        timeline.rotate(e, a["role"])
+        msg = (
+            "New "
+            + a["role"].lower()
+            + " invite code created. The old one no longer works."
+        )
     elif op == "rubric":
         check(
             not any(m["sheets"] for m in e["matches"]),

@@ -19,7 +19,6 @@ with sync_playwright() as pw:
     assert host.request.get(base + "api/market").json()["demo"]
     nonce = secrets.token_hex(4)
     email = "organiser" + nonce + "@example.org"
-    password = secrets.token_urlsafe(20)
     title = "Society Open " + nonce
 
     def click(page, label):
@@ -28,13 +27,21 @@ with sync_playwright() as pw:
     def fill(page, field, value):
         page.locator('[name="' + field + '"]').fill(value)
 
+    def sign_in(page):
+        fill(page, "email", email)
+        click(page, "Email me a code")
+        click(page, "Verify and continue")
+
     try:
         host.goto(base)
         click(host, "Host a competition")
+        host.get_by_role("heading", name="Sign in to host").wait_for()
+        sign_in(host)
+        fill(host, "name", "Olivia Officer")
+        click(host, "Continue")
+        host.locator("dialog").wait_for()
         for k, v in dict(
             name=title,
-            email=email,
-            password=password,
             org="Example Law Society",
             start=str(date.today() + timedelta(days=65)),
         ).items():
@@ -76,10 +83,9 @@ with sync_playwright() as pw:
         click(host, "Registration")
         host.get_by_text("Visiting Student", exact=True).wait_for()
         click(host, "Sign out")
-        click(host, "Sign in")
-        fill(host, "email", email)
-        fill(host, "password", password)
-        host.locator("dialog form button").last.click()
+        host.locator("#sign-in").wait_for()
+        sign_in(host)
+        click(host, "Open workspace")
         click(host, "Manage listing")
         click(host, "Unlist competition")
         click(host, "Confirm")

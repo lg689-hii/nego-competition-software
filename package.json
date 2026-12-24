@@ -10,7 +10,7 @@
     "origin": "python3 -m uvicorn server:app --host 127.0.0.1 --port 3100 --no-access-log",
     "deploy": "npm run build && wrangler deploy",
     "deploy:native": "npm run build && node cloudflare/config.mjs && wrangler deploy --config wrangler.native.json",
-    "test:browser": "python3 tests/market_browser.py && python3 tests/workspace_browser.py && python3 tests/video_browser.py"
+    "test:browser": "python3 tests/market_browser.py && python3 tests/dashboard_browser.py && python3 tests/workspace_browser.py && python3 tests/video_browser.py"
   },
   "dependencies": {
     "@cloudflare/containers": "^0.3.7",

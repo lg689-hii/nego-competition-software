@@ -48,11 +48,13 @@ import {
   Copy,
   SquarePen,
   RefreshCw,
+  Megaphone,
+  KeyRound,
 } from "lucide-react";
 import Papa from "papaparse";
 import "@fontsource-variable/inter";
 import "./style.css";
-import Marketplace from "./Marketplace";
+import Home from "./Dashboard";
 const params = new URLSearchParams(location.search);
 const isMarket =
   !location.hash &&
@@ -67,6 +69,7 @@ const nav = {
   "Draw & schedule": CalendarDays,
   Briefs: FolderClosed,
   "Live control": Radio,
+  "Invites & notices": Megaphone,
   Scoring: ClipboardCheck,
   Results: Trophy,
   Communications: Mail,
@@ -572,6 +575,7 @@ function App() {
       </Form>,
     );
   useEffect(() => {
+    window.onhashchange = () => location.reload();
     if (isMarket) return;
     const onPage = (ev) => {
       if (ev.persisted) location.reload();
@@ -585,7 +589,6 @@ function App() {
         }
       })
       .catch((err) => setErr(err.message));
-    window.onhashchange = () => location.reload();
     function keys(ev) {
       if (ev.key === "Escape") close();
       if ((ev.ctrlKey || ev.metaKey) && ev.key === "k" && e && admin()) {
@@ -610,7 +613,21 @@ function App() {
     const t = setInterval(() => reload().catch(() => {}), 15000);
     return () => clearInterval(t);
   }, [page, modal, busy, data]);
-  if (isMarket) return <Marketplace request={request} Brand={Brand} />;
+  // Participants keep this page open on the day, so delay notices must arrive
+  // without a reload. Meetings manage their own updates.
+  useEffect(() => {
+    if (
+      !data ||
+      modal ||
+      busy ||
+      params.has("meeting") ||
+      !["Competitor", "Judge"].includes(data.role)
+    )
+      return;
+    const t = setInterval(() => reload().catch(() => {}), 60000);
+    return () => clearInterval(t);
+  }, [modal, busy, data]);
+  if (isMarket) return <Home request={request} Brand={Brand} />;
   if (!data)
     return (
       <div className="loading">
@@ -691,6 +708,7 @@ function App() {
     "Draw & schedule": Draw,
     Briefs: Briefs,
     "Live control": Live,
+    "Invites & notices": Notices,
     Scoring: Scoring,
     Results: Results,
     Communications: Communications,
@@ -2422,9 +2440,16 @@ function Live() {
     <Page
       title="Live control"
       actions={
-        <Btn icon={RefreshCw} onClick={reload}>
-          Refresh
-        </Btn>
+        <>
+          {admin() && (
+            <Btn icon={Megaphone} onClick={() => noticeForm("Delay")}>
+              Post delay notice
+            </Btn>
+          )}
+          <Btn icon={RefreshCw} onClick={reload}>
+            Refresh
+          </Btn>
+        </>
       }
     >
       <div className="toolbar">
@@ -3373,6 +3398,177 @@ function Config() {
     </Page>
   );
 }
+const kindColor = { Update: "purple", Delay: "orange", Urgent: "red" };
+function noticeList(rows, removable = false) {
+  return rows.length ? (
+    <div className="notices">
+      {rows.map((n) => (
+        <article key={n.id} className={"notice " + n.kind.toLowerCase()}>
+          <div className="cardhead">
+            <b>{n.title}</b>
+            <div className="actions">
+              {badge(n.kind, kindColor[n.kind])}
+              {removable && (
+                <Icon
+                  icon={Trash2}
+                  title="Remove notice"
+                  onClick={() =>
+                    confirmAction(
+                      "Remove notice",
+                      "Participants will no longer see “" + n.title + "”.",
+                      { op: "unannounce", id: n.id },
+                    )
+                  }
+                />
+              )}
+            </div>
+          </div>
+          {n.body && <p className="message">{n.body}</p>}
+          <small>
+            {date(n.time)} {n.time.slice(11)} · {n.author}
+            {removable ? " · " + n.audience : ""}
+          </small>
+        </article>
+      ))}
+    </div>
+  ) : (
+    <Empty>No notices yet</Empty>
+  );
+}
+function noticeForm(kind = "Update") {
+  show(
+    "Post a notice",
+    <Form submit="Post notice" onSave={(d) => run({ op: "announce", ...d })}>
+      <Field
+        name="title"
+        label="Title"
+        maxLength={120}
+        value={kind === "Delay" ? "Delay: " : ""}
+        placeholder="Round 1 starts 15 minutes late"
+      />
+      <Field
+        name="body"
+        label="Message"
+        type="textarea"
+        required={false}
+        maxLength={2000}
+      />
+      <div className="two">
+        <Field
+          name="kind"
+          label="Type"
+          options={["Update", "Delay", "Urgent"]}
+          value={kind}
+        />
+        <Field
+          name="audience"
+          label="Who sees it"
+          options={["Everyone", "Competitors", "Judges", "Organisers"]}
+        />
+      </div>
+      <Field
+        name="email"
+        type="checkbox"
+        label="Email"
+        title="Also draft emails to competitors and judges for approval"
+      />
+      <small>
+        Notices appear immediately on dashboards and in participants’
+        competition pages.
+      </small>
+    </Form>,
+  );
+}
+function Notices() {
+  const inviteUrl = (code) =>
+    location.origin + "/?invite=" + encodeURIComponent(code);
+  async function copy(text, what) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(what + " copied");
+    } catch {
+      show(
+        "Copy " + what.toLowerCase(),
+        <input readOnly value={text} onFocus={(ev) => ev.target.select()} />,
+      );
+    }
+  }
+  const upcoming = (e.milestones || []).filter((m) => !m.done);
+  return (
+    <Page
+      title="Invites & notices"
+      actions={
+        <Btn primary icon={Megaphone} onClick={() => noticeForm()}>
+          Post notice
+        </Btn>
+      }
+    >
+      <Card title="Invite codes" cls="access">
+        <p>
+          People sign in on the start page with their email, confirm it with a
+          code, then enter one of these invite codes to add this competition to
+          their dashboard. Competitors complete registration there; judges and
+          co-organisers are added straight away.
+        </p>
+        {table(
+          ["Role", "Code", ""],
+          ["Competitor", "Judge", "Organiser"].map((role) => [
+            role === "Organiser" ? "Co-organiser" : role,
+            <code className="invite">{e.invites?.[role] || "—"}</code>,
+            <div className="actions">
+              <Btn icon={Copy} onClick={() => copy(e.invites[role], "Code")}>
+                Code
+              </Btn>
+              <Btn
+                icon={Link}
+                onClick={() => copy(inviteUrl(e.invites[role]), "Invite link")}
+              >
+                Link
+              </Btn>
+              {admin() && (
+                <Icon
+                  icon={KeyRound}
+                  title={"Replace " + role.toLowerCase() + " code"}
+                  onClick={() =>
+                    confirmAction(
+                      "Replace invite code",
+                      "The current " +
+                        role.toLowerCase() +
+                        " code stops working. People who already joined keep access.",
+                      { op: "rotateInvite", role },
+                    )
+                  }
+                />
+              )}
+            </div>,
+          ]),
+        )}
+        <small>
+          Anyone with the co-organiser code can manage this competition. Share
+          it only with your committee.
+        </small>
+      </Card>
+      <Card title={"Stage · " + e.stage} cls="access">
+        {upcoming.length ? (
+          table(
+            ["Next on the timeline", "When"],
+            upcoming
+              .slice(0, 6)
+              .map((m) => [
+                m.title,
+                date(m.time) + " · " + m.time.slice(11) + " · " + e.zone,
+              ]),
+          )
+        ) : (
+          <Empty>No upcoming dates. Add rounds or brief releases.</Empty>
+        )}
+      </Card>
+      <Card title="Posted notices" cls="access">
+        {noticeList(e.notices || [], true)}
+      </Card>
+    </Page>
+  );
+}
 function Portal() {
   if (e.role === "Registration")
     return e.open &&
@@ -3399,8 +3595,27 @@ function Portal() {
       </>
     );
   const p = e.me;
+  const next = (e.milestones || []).find((m) => !m.done);
   return (
     <>
+      <div className="portal-status">
+        <span className="pill">
+          <i />
+          {e.stage}
+        </span>
+        {next && (
+          <span>
+            Next · {next.title} · {date(next.time)} {next.time.slice(11)} (
+            {e.zone})
+          </span>
+        )}
+      </div>
+      {e.notices?.length > 0 && (
+        <>
+          <h2>Updates from the organisers</h2>
+          {noticeList(e.notices)}
+        </>
+      )}
       <h2>{p.name}</h2>
       {e.role === "Competitor" && e.results && (
         <Btn

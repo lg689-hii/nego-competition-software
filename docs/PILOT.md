@@ -4,7 +4,13 @@ Use synthetic data until you have completed access, privacy and provider reviews
 
 ## Start a university workspace
 
-Choose **Host a competition**. Enter the society name, event name, format, date and organiser credentials. On hosted instances enter the verification code sent to your email. The code lasts ten minutes and permits five attempts. Use **Sign in → Forgot password** to recover access. Signing in again or resetting the password replaces the previous owner session. An owner session lasts one day.
+Sign in on the start page with your email and the eight-digit code sent to it. The code lasts ten minutes and permits five attempts. Every sign-in needs a new code. Then choose **Host a competition** and enter the society name, event name, format and date. Accounts that host a workspace have one session at a time, which lasts one day. Other accounts can stay signed in on up to five devices for 30 days.
+
+Open **Invites & notices** to copy the invite code or link for competitors, judges and co-organisers. People sign in with their email, enter the code and see the competition on their dashboard. Invited competitors complete registration there, even while public registration is closed. Judges and co-organisers are added at once. Judges still need to set their availability. Replacing a code stops new people joining with it. Revoking a co-organiser replaces the co-organiser code automatically.
+
+Use **Post notice**, or **Post delay notice** in Live control, to tell participants about changes. The owner and any co-organiser can post. Notices reach open dashboards and competition pages within a minute. Tick the email option to also draft emails, which still need approval in Communications. A notice does not move the schedule, so edit the round times as well when a delay changes them.
+
+The dashboard works out the stage from the registration deadline, draw, round times and published results. A brief release appears once the brief is uploaded with a release time.
 
 The first event starts private with registration closed. Its first round is scheduled at 10:00 in the browser’s time zone. Review the event time zone in Settings and use **Review slots → Edit slot** before collecting availability. Create separate organiser and helper links for staff. Co-hosts with organiser links can administer that event. Only the account owner can manage its public listing, create more competitions or access billing and workspace history.
 

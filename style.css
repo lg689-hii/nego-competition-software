@@ -1447,3 +1447,59 @@ input[type="color"] {
   display: inline-flex;
   align-items: center;
 }
+.notices {
+  display: grid;
+  gap: 10px;
+}
+.notice {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--purple);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.notice.delay {
+  border-left-color: #e8912d;
+}
+.notice.urgent {
+  border-left-color: #d33b58;
+}
+.card.access {
+  margin-bottom: 18px;
+}
+.card.access > :is(p, small, .notices) {
+  display: block;
+  margin: 0;
+  padding: 16px 22px;
+}
+.card.access > .notices {
+  display: grid;
+}
+.portal .notices {
+  margin: 10px 0 18px;
+}
+.notice .cardhead {
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.notice p {
+  margin: 6px 0;
+}
+.notice small {
+  color: var(--muted);
+}
+code.invite {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+}
+.portal-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 12px 0 6px;
+  color: var(--muted);
+}

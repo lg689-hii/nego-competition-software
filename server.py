@@ -25,9 +25,10 @@ import cloudstore
 import marketplace
 import providers
 import reports
-from actions import act, assigned
+import timeline
+from actions import act, assigned, register
 from directory import Directory
-from draw import available, check, find, standings, teamname, uid
+from draw import available, check, find, norm, standings, teamname, uid
 from events import access, calendar, event, log, now, reminders, render, sees_brief
 
 cloud = os.getenv("ACCORD_CLOUD") == "1"
@@ -293,6 +294,11 @@ def view(c, e, role, who, r):
         out["challenge"] = os.getenv("TURNSTILE_SITE_KEY")
         return out
     out.update(
+        stage=timeline.stage(e),
+        milestones=timeline.milestones(e, role),
+        notices=timeline.visible(e, role),
+    )
+    out.update(
         count=len(e["people"]),
         universities=len({p["uni"] for p in e["people"]}),
         hours=sum(
@@ -425,6 +431,7 @@ def market(request: Request):
             demo=not hosted(),
             legacy=bool(os.getenv("ACCORD_OWNER")),
             recovery=bool(os.getenv("RESEND_API_KEY") and os.getenv("MAIL_FROM")),
+            signedIn=bool(accounts.current(c, cipher, request.cookies.get("accord"))),
         )
 
 
@@ -511,7 +518,211 @@ def state(request: Request, response: Response):
                 "",
                 request,
             )
-        return view(c, *context(c, request), request)
+        e, role, who = context(c, request)
+        if role == "Organiser" and set(e.get("invites", {})) != set(timeline.ROLES):
+            timeline.invites(e)
+            save(c, e)
+        return view(c, e, role, who, request)
+
+
+def signed_in(c, request):
+    found = accounts.current(c, cipher, request.cookies.get("accord"))
+    if not found:
+        raise HTTPException(401, "Sign in with your email to continue.")
+    return found
+
+
+def holder(e, role, address):
+    """The record that an account's membership points to, matched by verified email."""
+    if role == "Competitor":
+        rows = e["people"]
+    elif role == "Judge":
+        rows = e["judges"]
+    else:
+        rows = [x for x in e["links"] if x["role"] == "Organiser"]
+    return next((p for p in rows if norm(p.get("email", "")) == address), None)
+
+
+@app.post("/api/auth")
+def auth(request: Request, response: Response, a: dict):
+    """Passwordless sign-in and registration: every sign-in uses a fresh email code."""
+    if not a.get("code"):
+        # Sent outside db() so a slow mail provider does not hold up everyone else.
+        return accounts.request_code(key_bytes, a, request, hosted())
+    with db() as c:
+        row = accounts.passwordless(
+            c, cipher, key_bytes, a, request, response, hosted()
+        )
+        return {"account": {"email": row["email"], "name": row.get("name", "")}}
+
+
+@app.get("/api/me")
+def me(request: Request):
+    with db() as c:
+        _key, row = signed_in(c, request)
+        address = row["email"]
+        cards = []
+        if row.get("owner"):
+            for id in directory(c).events(row["owner"]):
+                e = load_event(c, id)
+                cards.append(
+                    dict(
+                        timeline.summary(e, "Organiser"),
+                        owner=True,
+                        status="ready",
+                        open={"workspace": id},
+                    )
+                )
+        owned = {x["id"] for x in cards}
+        for m in row.get("memberships", []):
+            if m["event"] in owned:
+                continue
+            try:
+                e = load_event(c, m["event"])
+            except HTTPException:
+                continue
+            p = holder(e, m["role"], address)
+            item = timeline.summary(e, m["role"], p)
+            if p:
+                item.update(status="ready", open={"token": p["token"]})
+            elif m["role"] == "Competitor" and now(e)[:10] <= e["end"]:
+                item.update(
+                    status="register",
+                    registration={
+                        "size": e["size"],
+                        "retention": e["retention"],
+                        "slots": [
+                            {k: s[k] for k in ["id", "round", "time", "minutes"]}
+                            for s in sorted(e["slots"], key=lambda x: x["time"])
+                        ],
+                    },
+                )
+            else:
+                item.update(status="removed")
+            cards.append(item)
+        return {
+            "account": {"email": address, "name": row.get("name", "")},
+            "competitions": cards,
+            "demo": not hosted(),
+        }
+
+
+@app.post("/api/me/join")
+def join(request: Request, a: dict):
+    with db() as c:
+        key, row = signed_in(c, request)
+        accounts.limits(accounts.attempts, ("join", key), 10, 900)
+        code = str(a.get("code", ""))
+        id = directory(c).invited(code) if timeline.normal(code) else None
+        check(id, "Invite code not recognised. Check it with your organiser.")
+        e = load_event(c, id)
+        role = timeline.role_for(e, code)
+        check(role, "Invite code not recognised. Check it with your organiser.")
+        if id in directory(c).events(row.get("owner")):
+            return {"event": id, "role": "Organiser", "name": e["name"]}
+        check(now(e)[:10] <= e["end"], "This competition has ended.")
+        address = row["email"]
+        name = row.get("name") or address.split("@")[0]
+        if not holder(e, role, address):
+            if role == "Organiser":
+                e["links"].append(
+                    dict(
+                        id=uid(),
+                        name=name,
+                        role="Organiser",
+                        token=access(),
+                        email=address,
+                    )
+                )
+            elif role == "Judge":
+                e["judges"].append(
+                    dict(
+                        id=uid(),
+                        token=access(),
+                        name=name,
+                        email=address,
+                        uni="",
+                        college="",
+                        type="External",
+                        conflicts="",
+                        slots=[],
+                        created=now(e)[:10],
+                    )
+                )
+            if role != "Competitor":
+                log(e, name + " joined as " + role.lower() + " with an invite code")
+                save(c, e)
+        rows = row.setdefault("memberships", [])
+        if not any(x["event"] == id and x["role"] == role for x in rows):
+            rows.append({"event": id, "role": role, "joined": now(e)})
+            accounts.write(c, cipher, key, row)
+        return {"event": id, "role": role, "name": e["name"]}
+
+
+@app.post("/api/me/register")
+def join_register(request: Request, a: dict):
+    with db() as c:
+        _key, row = signed_in(c, request)
+        check(
+            any(
+                x["event"] == a.get("event") and x["role"] == "Competitor"
+                for x in row.get("memberships", [])
+            ),
+            "Join with an invite code first.",
+        )
+        e = load_event(c, a["event"])
+        fields = {k: v for k, v in a.items() if k not in ("event", "op", "email")}
+        fields["email"] = row["email"]
+        fields.setdefault("name", row.get("name", ""))
+        msg = register(e, fields, False, "Registration", "", invited=True)
+        log(e, "Invited registration · " + fields["name"])
+        reminders(e)
+        save(c, e)
+        return {"message": msg}
+
+
+@app.post("/api/me/host")
+def host(request: Request, response: Response, a: dict):
+    with db() as c:
+        key, row = signed_in(c, request)
+        name = str(a.get("name", "")).strip()
+        check(0 < len(name) <= 140, "Enter a competition name up to 140 characters.")
+        if not row.get("owner"):
+            org = str(a.get("org", "")).strip()
+            check(2 <= len(org) <= 120, "Enter your university or society name.")
+            row.update(owner="tenant." + access(), org=org)
+        fresh = event(name)
+        marketplace.configure(fresh, a)
+        fresh.update(id=uid(), owner=row["owner"], org=row["org"], open=False)
+        timeline.invites(fresh)
+        save(c, fresh)
+        # Owner sessions are shorter, so issue a fresh cookie for the new role.
+        accounts.start(c, cipher, key, row, request, response, hosted())
+        return {"event": fresh["id"]}
+
+
+@app.post("/api/me/profile")
+def profile(request: Request, a: dict):
+    with db() as c:
+        key, row = signed_in(c, request)
+        name = str(a.get("name", "")).strip()
+        check(0 < len(name) <= 120, "Enter a name of up to 120 characters.")
+        row["name"] = name
+        accounts.write(c, cipher, key, row)
+        return {"account": {"email": row["email"], "name": name}}
+
+
+@app.post("/api/me/leave")
+def leave(request: Request, a: dict):
+    with db() as c:
+        key, row = signed_in(c, request)
+        row["memberships"] = [
+            x
+            for x in row.get("memberships", [])
+            if not (x["event"] == a.get("event") and x["role"] == a.get("role"))
+        ]
+        accounts.write(c, cipher, key, row)
+        return {"ok": True}
 
 
 @app.post("/api/video/{key}")

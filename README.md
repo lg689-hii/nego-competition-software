@@ -20,16 +20,17 @@ Open http://127.0.0.1:3000. The local Worker serves the UI, video signalling and
 
 ## Start here
 
-- Select **Host a competition** to create a private workspace with your first event. **Review slots** lets you adjust the initial time. Choose **List competition**, add eligibility details, and decide whether to open registration. **Manage listing** lets you update or remove it.
+- The start page signs people in with their email. Every sign-in is confirmed with a code sent to that address. There are no passwords. Members then enter an invite code to add a competition to their dashboard, which shows its stage, the next brief release or round, their matches and organiser notices.
+- Sign in and select **Host a competition** to create a private workspace with your first event. **Review slots** lets you adjust the initial time. Choose **List competition**, add eligibility details, and decide whether to open registration. **Manage listing** lets you update or remove it.
 - Students can search by host or event, filter by format and attendance, save bookmarks on their device, and register from a listing. Share the public listing URL with students. Keep personalised pack links private.
-- Select **Open demo workspace** in the local directory to try a populated competition. Sample cards appear only in an empty local directory. Local accounts use synthetic data and skip email verification.
+- Select **Open demo workspace** in the local directory to try a populated competition. Sample cards appear only in an empty local directory. Local accounts use synthetic data. No email is sent locally, so the sign-in code is filled in for you.
 - See the [organiser guide](docs/PILOT.md) and [Cloudflare deployment guide](docs/CLOUDFLARE.md) for private staff links, hosted verification and deployment requirements. Use a fresh data store and encryption key for hosted use.
 
 ## Try a meeting
 
 In **Live control**, click **Join meeting**. For a group test, open assigned competitors’ personal links in separate browser profiles and join the same match. A judge or organiser can admit participants. Open **Chat** and choose **Everyone** or **My team**. See the [meeting guide](docs/PILOT.md#run-a-negotiation) and [Cloudflare deployment guide](docs/CLOUDFLARE.md).
 
-With a local sample server running, Python Playwright installed and Chromium on PATH, run `npm run test:browser` in another terminal. It exercises host sign-up, mobile registration, listing removal, organiser workflows, and a four-person meeting using simulated devices. It creates local test accounts and events, so use a separate development store.
+With a local sample server running, Python Playwright installed and Chromium on PATH, run `npm run test:browser` in another terminal. It exercises host sign-up, invite codes, the member dashboard, delay notices, mobile registration, listing removal, organiser workflows, and a four-person meeting using simulated devices. It creates local test accounts and events, so use a separate development store.
 
 ## The problem
 

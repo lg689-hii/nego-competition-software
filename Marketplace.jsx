@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Campus, Crest } from "./MarketArt";
 import "./market.css";
+import EmailAuth from "./Access";
 const formats = ["Negotiation", "Moot", "M&A"];
 const date = (day) =>
   new Date(day + "T12:00").toLocaleDateString("en-GB", {
@@ -78,39 +79,17 @@ function Dialog({ close, children }) {
     </dialog>
   );
 }
-function Auth({ page, move, market, request }) {
-  const [pending, setPending] = useState(null),
-    [error, setError] = useState(""),
+function Legacy({ request }) {
+  const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  const signup = page === "signup",
-    legacy = page === "legacy",
-    reset = page === "reset";
-  const title = signup
-    ? "Host a competition"
-    : legacy
-      ? "Workspace key"
-      : reset
-        ? "Reset your password"
-        : "Sign in to Accord";
   async function submit(ev) {
     ev.preventDefault();
     if (busy) return;
     const values = Object.fromEntries(new FormData(ev.currentTarget));
-    const data = {
-      ...pending,
-      ...values,
-      action: page,
-      zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    };
     setError("");
     setBusy(true);
     try {
-      const result = await request(
-        data,
-        legacy ? "/api/login" : "/api/account",
-      );
-      if (result.verify) setPending(data);
-      else enter(result.event);
+      enter((await request(values, "/api/login")).event);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -122,155 +101,25 @@ function Auth({ page, move, market, request }) {
       <span className="mk-stamp">
         <Building2 />
       </span>
-      <h2>{pending ? "Verify your email" : title}</h2>
-      <p>
-        {pending
-          ? "Enter the eight-digit code sent to " +
-            pending.email +
-            ". It expires in ten minutes."
-          : signup
-            ? "Create a private workspace for your society. You choose when to open registration and publish a listing."
-            : reset
-              ? "Verify your email to set a new password."
-              : "Manage events and invitations in your private workspace."}
-      </p>
-      <form onSubmit={submit} key={pending ? "verify" : "details"}>
-        {pending ? (
-          <label>
-            Email code
-            <input
-              name="code"
-              autoFocus
-              autoComplete="one-time-code"
-              inputMode="numeric"
-              pattern="[0-9]{8}"
-              required
-            />
-          </label>
-        ) : (
-          <>
-            {signup && (
-              <>
-                <label>
-                  University or society
-                  <input
-                    name="org"
-                    required
-                    maxLength={120}
-                    autoComplete="organization"
-                    placeholder="University Law Society"
-                  />
-                </label>
-                <label>
-                  Competition name
-                  <input
-                    name="name"
-                    required
-                    maxLength={140}
-                    placeholder="Spring Negotiation Open"
-                  />
-                </label>
-                <div className="mk-pair">
-                  <label>
-                    Format
-                    <select name="format">
-                      {formats.map((f) => (
-                        <option key={f}>{f}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Start date
-                    <input
-                      type="date"
-                      name="start"
-                      min={new Date().toLocaleDateString("sv-SE")}
-                      required
-                    />
-                  </label>
-                </div>
-                <small>
-                  We’ll add an editable 90-minute round at 10:00 in{" "}
-                  {Intl.DateTimeFormat().resolvedOptions().timeZone}.
-                </small>
-              </>
-            )}
-            {!legacy && (
-              <label>
-                Organiser email
-                <input
-                  type="email"
-                  name="email"
-                  required
-                  autoComplete="email"
-                  placeholder="you@university.ac.uk"
-                />
-              </label>
-            )}
-            <label>
-              {legacy
-                ? "Workspace owner key"
-                : reset
-                  ? "New password"
-                  : "Password"}
-              <input
-                name="password"
-                autoComplete={
-                  signup || reset ? "new-password" : "current-password"
-                }
-                type="password"
-                minLength={12}
-                maxLength={256}
-                placeholder="At least 12 characters"
-                required
-              />
-            </label>
-          </>
-        )}
+      <h2>Workspace key</h2>
+      <p>Sign in to a managed workspace with its owner key.</p>
+      <form onSubmit={submit}>
+        <label>
+          Workspace owner key
+          <input
+            name="password"
+            autoComplete="current-password"
+            type="password"
+            minLength={12}
+            maxLength={256}
+            required
+          />
+        </label>
         {error && <p role="alert">{error}</p>}
         <button disabled={busy} className="mk-primary">
-          {busy
-            ? "Please wait…"
-            : pending
-              ? "Verify and continue"
-              : signup
-                ? "Create workspace"
-                : reset
-                  ? "Send verification code"
-                  : "Sign in"}{" "}
-          <ArrowRight size={17} />
+          {busy ? "Please wait…" : "Sign in"} <ArrowRight size={17} />
         </button>
       </form>
-      <div className="mk-links">
-        {pending ? (
-          <button
-            onClick={() => {
-              setPending(null);
-              setError("");
-            }}
-          >
-            Change details or request another code
-          </button>
-        ) : (
-          <>
-            <button
-              onClick={() =>
-                move(signup || legacy || reset ? "signin" : "signup")
-              }
-            >
-              {signup || legacy || reset
-                ? "Already registered? Sign in"
-                : "Create a workspace"}
-            </button>
-            {page === "signin" && market.recovery && (
-              <button onClick={() => move("reset")}>Forgot password?</button>
-            )}
-            {page === "signin" && market.legacy && (
-              <button onClick={() => move("legacy")}>Use owner key</button>
-            )}
-          </>
-        )}
-      </div>
     </>
   );
 }
@@ -278,7 +127,8 @@ export default function Marketplace({ Brand, request }) {
   const params = new URLSearchParams(location.search);
   const [market, setMarket] = useState(null),
     [error, fail] = useState(""),
-    [page, move] = useState(params.get("auth") || null);
+    [page, move] = useState(params.get("auth") === "legacy" ? "legacy" : null),
+    [intent, setIntent] = useState(params.has("auth") ? "host" : "");
   const [query, search] = useState(""),
     [mode, filter] = useState(""),
     [kind, setKind] = useState("All"),
@@ -312,7 +162,21 @@ export default function Marketplace({ Brand, request }) {
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
-  const host = () => (mine && !mine.sample ? enter(mine.id) : move("signup"));
+  const signedIn = market?.signedIn;
+  function focusSignIn(next) {
+    setIntent(next);
+    requestAnimationFrame(() => {
+      const el = document.getElementById("sign-in");
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      el?.querySelector("input")?.focus({ preventScroll: true });
+    });
+  }
+  const host = () =>
+    mine && !mine.sample
+      ? enter(mine.id)
+      : signedIn
+        ? location.assign("/?host=1")
+        : focusSignIn("host");
   function close() {
     move(null);
     copy(false);
@@ -358,10 +222,16 @@ export default function Marketplace({ Brand, request }) {
             Saved{saved.size > 0 ? " (" + saved.size + ")" : ""}
           </button>
           <span style={{ flex: 1 }} />
-          {!real && (
-            <button className="mk-sign" onClick={() => move("signin")}>
-              Sign in
-            </button>
+          {signedIn ? (
+            <a className="mk-sign" href="/">
+              My dashboard
+            </a>
+          ) : (
+            !real && (
+              <button className="mk-sign" onClick={() => focusSignIn("")}>
+                Sign in
+              </button>
+            )
           )}
           <button className="mk-primary" onClick={host}>
             {real ? <Building2 size={17} /> : <Plus size={17} />}{" "}
@@ -370,17 +240,34 @@ export default function Marketplace({ Brand, request }) {
         </div>
       </div>
       <div className="market-width">
-        <div className="mk-hero">
+        <div className={"mk-hero" + (market && !signedIn ? " with-auth" : "")}>
           <Campus />
           <div className="mk-lead">
-            <h1>
-              Find your next
-              <br />
-              <em>competition.</em>
-            </h1>
-            <p>
-              Explore university negotiations, moots and M&amp;A challenges.
-            </p>
+            {market && !signedIn ? (
+              <>
+                <h1>
+                  Every round,
+                  <br />
+                  <em>one dashboard.</em>
+                </h1>
+                <p>
+                  Sign in with your email, enter your invite code and follow
+                  each competition’s stage, brief releases, match times and
+                  organiser updates in one place.
+                </p>
+              </>
+            ) : (
+              <>
+                <h1>
+                  Find your next
+                  <br />
+                  <em>competition.</em>
+                </h1>
+                <p>
+                  Explore university negotiations, moots and M&amp;A challenges.
+                </p>
+              </>
+            )}
             <div className="mk-search">
               <Search size={20} />
               <input
@@ -396,6 +283,9 @@ export default function Marketplace({ Brand, request }) {
               )}
             </div>
           </div>
+          {market && !signedIn && (
+            <EmailAuth key={intent} request={request} intent={intent} compact />
+          )}
         </div>
         <div className="mk-title">
           <h2>
@@ -501,7 +391,7 @@ export default function Marketplace({ Brand, request }) {
                 ? "Use the bookmark on an event to save it on this device."
                 : events.length
                   ? "Try another name, format or location."
-                  : "Organising a competition? Create a workspace and list your event."}
+                  : "Organising a competition? Sign in and host your event."}
             </p>
             <button
               className="mk-primary"
@@ -517,6 +407,9 @@ export default function Marketplace({ Brand, request }) {
           <b>Accord</b>
           <span>University competition platform</span>
           <button onClick={() => move("privacy")}>Privacy &amp; access</button>
+          {market?.legacy && (
+            <button onClick={() => move("legacy")}>Use owner key</button>
+          )}
         </div>
       </div>
       {page && market && (
@@ -605,9 +498,10 @@ export default function Marketplace({ Brand, request }) {
               </p>
               <p>
                 Accord stores saved event IDs, workspace preferences and
-                notification read status on this device. Sign-in uses a session
-                cookie. Owner sessions last one day. Keep private participant
-                and staff links confidential.
+                notification read status on this device. Sign-in uses a code
+                sent to your email and a session cookie. Sessions for accounts
+                that host a workspace last one day; other sessions last 30 days.
+                Keep private participant and staff links confidential.
               </p>
               <p>
                 Society names are supplied by organisers. Confirm eligibility
@@ -623,13 +517,7 @@ export default function Marketplace({ Brand, request }) {
               </p>
             </>
           ) : (
-            <Auth
-              key={page}
-              page={page}
-              request={request}
-              market={market}
-              move={move}
-            />
+            <Legacy request={request} />
           )}
         </Dialog>
       )}

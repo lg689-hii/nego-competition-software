@@ -47,6 +47,7 @@ with sync_playwright() as pw:
         "Draw & schedule",
         "Briefs",
         "Live control",
+        "Invites & notices",
         "Board",
         "Calendar",
         "Reports",
