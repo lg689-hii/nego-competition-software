@@ -229,6 +229,34 @@ with sync_playwright() as pw:
     at(helper, "Judges")
     helper.locator("nav").wait_for(state="hidden")
     helper.close()
+    # Table rows become cards on a phone, with every action within reach.
+    page.set_viewport_size({"width": 390, "height": 844})
+    for name in ["registration", "teams", "judges", "live-control", "scoring"]:
+        page.goto(page.url.split("?")[0] + "?demo=1&page=" + name)
+        row = page.get_by_role("row").nth(1)
+        row.wait_for()
+        for item in row.locator("button, a").all():
+            box = item.bounding_box()
+            assert box["x"] >= 0 and box["x"] + box["width"] <= 390, name
+        assert page.locator(".scroll").evaluate("el => el.scrollWidth <= el.clientWidth")
+        # Every row keeps one cell per column, including empty ones.
+        cells = row.get_by_role("cell").count()
+        assert cells == page.get_by_role("columnheader").count(), name
+        # A long name wraps inside its card.
+        row.locator(".btn, b, .link").evaluate_all(
+            "all => all.forEach(el => el.append(' Alexandra Wolfeschlegel'.repeat(3)))"
+        )
+        assert page.locator(".scroll").evaluate(
+            "el => el.scrollWidth <= el.clientWidth"
+        ), name
+    page.emulate_media(media="print")
+    assert page.locator("thead").evaluate("el => getComputedStyle(el).display") == (
+        "table-header-group"
+    )
+    assert page.locator("thead").evaluate("el => el.offsetHeight") > 1
+    page.emulate_media(media="screen")
+    page.set_viewport_size({"width": 1280, "height": 860})
+    print("Phone tables OK")
     asked = []
     phone = b.new_context(viewport={"width": 390, "height": 844}).new_page()
     phone.on("dialog", lambda d: (asked.append(d.type), d.dismiss()))

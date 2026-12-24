@@ -311,6 +311,9 @@ header b {
 }
 .btn,
 .search {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-size: 13px;
   font-weight: 530;
   line-height: 18px;
@@ -662,7 +665,7 @@ table {
 th,
 td {
   padding: 14px 17px;
-  border-bottom: 1px solid #eeeef4;
+  border-bottom: 1px solid var(--line);
   line-height: 1.5;
   vertical-align: middle;
 }
@@ -679,7 +682,7 @@ tr:last-child td {
 td .actions {
   flex-wrap: nowrap;
 }
-tr:hover td {
+tr:hover {
   background: #fcfbff;
 }
 td .btn {
@@ -700,6 +703,83 @@ td .btn {
   overflow: auto;
   /* Keep a focused or invalid field clear of the sticky header. */
   scroll-padding: 84px 0 24px;
+}
+/* Below this width a table would scroll and hide its buttons. Paper keeps the
+   table, because a printed page is this narrow too. */
+@media screen and (max-width: 760px) {
+  .cards,
+  .cards tbody {
+    display: block;
+  }
+  /* Empty cells stay for screen readers, or later cells shift columns. */
+  .cards thead,
+  .cards td:empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .cards tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .cards tr:last-child {
+    border-bottom: 0;
+  }
+  .cards td {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .cards .on-phone-wide {
+    flex: 1 1 100%;
+  }
+  .cards .on-phone-fill {
+    flex: 1 1 calc(100% - 44px);
+    font-weight: 570;
+  }
+  .cards td:first-child.on-phone-wide {
+    font-weight: 570;
+  }
+  .cards small {
+    font-weight: 400;
+  }
+  .cards .on-phone-end {
+    margin-left: auto;
+  }
+  .cards .on-phone-label::before {
+    content: attr(data-label) " ";
+    color: var(--muted);
+  }
+  /* Screen readers already hear the column header. */
+  @supports (content: "x" / "") {
+    .cards .on-phone-label::before {
+      content: attr(data-label) " " / "";
+    }
+  }
+  .cards td .actions {
+    flex-wrap: wrap;
+  }
+  .cards td .icon + .icon {
+    margin-left: -8px;
+  }
+  .cards td .btn {
+    max-width: 100%;
+    white-space: normal;
+    text-align: left;
+  }
+  .cards td :is(.btn, .icon, .link) {
+    min-height: 36px;
+  }
+  .cards td .icon {
+    width: 36px;
+  }
 }
 .modal::backdrop {
   background: #19163254;
@@ -1430,7 +1510,7 @@ input[type="color"] {
     .icon:hover,
     nav button:hover,
     nav button.active,
-    tr:hover td
+    tr:hover
   ) {
   background: #363446;
   color: white;

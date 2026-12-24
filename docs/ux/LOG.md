@@ -6,7 +6,6 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 
 | Severity | Problem | Evidence |
 |---|---|---|
-| 3 | Tables do not adapt to phones | Scoring wraps a match name to about eight lines at 390 px |
 | 2 | Server errors appear in a temporary toast, not beside the field | Duplicate email on the registration form |
 | 2 | Optional registration fields are not marked | Registration form |
 | 2 | A reload clears a part-filled registration form | Performed at 390 px |
@@ -17,6 +16,7 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 | 1 | Navigation items are buttons, so a screen cannot be opened in a new tab from the sidebar | Source |
 | 2 | A society's custom accent colour can make buttons and links unreadable | `#ffd400` gives 1.43:1 on Create. See the question below |
 | 2 | Input borders are faint | 1.34:1 in light mode, 1.65 to 1.89:1 in dark mode |
+| 1 | Communications and Registration scroll sideways slightly at 320 px | 35 px and 4 px, found in review |
 | 1 | In dark mode, calendar days outside the month look the same as days in it | Found in review |
 | 1 | Font sizes drift, with many under 12 px | 22 pixel sizes across the stylesheets |
 
@@ -71,3 +71,21 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Evidence after:** zero automated violations across 29 views, at two widths and in both themes. The review found that a zero count hid several faults, including an overdue colour that never applied and a meeting room the audit never opened. Those were fixed and the audit now covers the meeting room and an empty calendar.
 
 **Still uncertain:** automated checks find only some accessibility problems. No screen reader was used, and the match dialog and disabled states were not checked.
+
+## Cycle 4 · 24 December 2026 · Tables become cards on a phone
+
+**Problem and severity:** 3. An organiser on a phone could not see most row actions, such as editing a competitor or joining a room, without discovering that the table scrolled sideways. Match names wrapped to about eight lines.
+
+**Evidence before:** at 390 px, 256 controls sat outside the Registration table, 48 on Judges, 48 on Live control and 32 on Teams. Up to 309 px of a table was hidden.
+
+**Guidance used:** WCAG 2.2 criteria [1.4.10 Reflow and 1.3.1 Info and Relationships](https://www.w3.org/WAI/WCAG22/quickref/).
+
+**Change:** up to 760 px, the shared `table()` shows each row as a card. Each table says which columns need a label and which take a full line. The table roles stay in place for assistive technology. Buttons in cards are at least 36 px high. Draft message checkboxes now say whose message they select.
+
+**Alternatives rejected:** a fixed first column, because actions would still be hidden. Hiding less important columns, because organisers would lose data. A separate phone list for each screen, because twelve tables would each need two versions.
+
+**Evidence after:** no table hides a control or scrolls at 320, 390 or 700 px. Average Scoring rows fell from 262 to 125 px and Live control from 267 to 212 px. Registration rows grew from 73 to 122 px, so that page is longer. The browser test and the audit both fail if controls are hidden again.
+
+**Review:** the reviewer found that long judge names overflowed, that printed pages turned into cards, and that hidden empty cells shifted columns for screen readers. All three were fixed and tested.
+
+**Still uncertain:** checked in Chromium only, with no real phone or screen reader. Whether organisers find the longer Registration list slower is a question for real users.

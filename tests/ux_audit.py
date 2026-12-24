@@ -57,6 +57,9 @@ MEASURE = """async (tags) => {
     tiny: [...document.querySelectorAll("body *")].filter((el) => shown(el) &&
       [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) &&
       parseFloat(getComputedStyle(el).fontSize) < 12).length,
+    clipped: [...document.querySelectorAll("td button, td a, td input")]
+      .filter((el) => shown(el) &&
+        box(el).right > box(el.closest(".scroll")).right + 1).length,
     overflow: Math.max(0, document.documentElement.scrollWidth - innerWidth),
   };
 }"""
@@ -191,7 +194,15 @@ def main():
             f"{sum(bool(r['overflow']) for r in rows):>10}"
         )
     print("Details and screenshots:", out)
+    # A control that a table hides sideways is as good as missing on a phone.
     problems = [
+        f"{width} {theme} · {screen} · {row['clipped']} table controls hidden"
+        for width, _, theme in RUNS
+        for screen, row in json.loads(
+            (out / f"{width}-{theme}.json").read_text()
+        ).items()
+        if row["clipped"]
+    ] + [
         f"{width} {theme} · {screen} · {node}"
         for width, _, theme in RUNS
         for screen, row in json.loads(

@@ -327,22 +327,38 @@ function Scroll({ label, children }) {
     </div>
   );
 }
-function table(cols, rows) {
+// On a phone each row becomes a card (see `.cards` in style.css). `phone` says
+// how a column appears there: "wide" takes a full line, "fill" shares a line,
+// "plain" needs no label, "end" holds actions. Other columns show their label.
+// Explicit roles keep the table meaning when CSS changes the display type.
+function table(cols, rows, phone = {}) {
+  const kind = (i) =>
+    phone[i] ||
+    (i === 0 ? "wide" : ["", "Actions"].includes(cols[i]) ? "end" : "label");
   return rows.length ? (
     <Scroll label={cols.find(Boolean) + " table"}>
-      <table>
-        <thead>
-          <tr>
-            {cols.map((x) => (
-              <th key={x}>{x}</th>
+      <table className="cards" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            {cols.map((x, i) => (
+              <th key={i} role="columnheader">
+                {x}
+              </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {rows.map((r, i) => (
-            <tr key={i}>
+            <tr key={i} role="row">
               {r.map((v, j) => (
-                <td key={j}>{v}</td>
+                <td
+                  key={j}
+                  role="cell"
+                  className={"on-phone-" + kind(j)}
+                  data-label={cols[j]}
+                >
+                  {v}
+                </td>
               ))}
             </tr>
           ))}
@@ -1870,6 +1886,7 @@ function People({ judges = false }) {
             </div>
           ),
         ]),
+        { 1: "plain", 2: "plain", 3: "plain" },
       )}
     </Page>
   );
@@ -1969,6 +1986,7 @@ function Teams() {
             ),
           ];
         }),
+        { 1: "plain", 3: "plain" },
       )}
     </Page>
   );
@@ -2257,6 +2275,7 @@ function Draw() {
                     {table(
                       ["Room", "Venue", "Capacity"],
                       e.rooms.map((r) => [r.name, r.venue, r.capacity]),
+                      { 1: "plain" },
                     )}
                     <Form
                       submit="Add room"
@@ -2719,6 +2738,7 @@ function Live() {
                 </div>,
               ];
             }),
+            { 1: "wide", 2: "plain", 3: "plain" },
           )}
         </>
       )}
@@ -2797,6 +2817,7 @@ function Insights() {
               x.scored + " / " + x.matches,
               x.average ?? "—",
             ]),
+            { 1: "plain" },
           )}
         </>
       )}
@@ -2926,6 +2947,7 @@ function files(rows) {
         onClick={() => download(b.url, b.name)}
       />,
     ]),
+    { 1: "wide" },
   );
 }
 function Briefs() {
@@ -3245,6 +3267,7 @@ function Scoring() {
             <Btn onClick={() => run({ op: "chase", id: m.id })}>Remind</Btn>
           ),
         ]),
+        { 1: "plain", 2: "plain" },
       )}
     </Page>
   );
@@ -3312,6 +3335,7 @@ function Results() {
           t.best,
           <b>{t.points}</b>,
         ]),
+        { 0: "plain", 1: "fill" },
       )}
     </Page>
   );
@@ -3455,6 +3479,7 @@ function Communications() {
           !sent && (
             <input
               type="checkbox"
+              aria-label={"Select message to " + m.email}
               checked={ids.includes(m.id)}
               onChange={(ev) =>
                 pick(
@@ -3470,6 +3495,7 @@ function Communications() {
           badge(sent ? "Accepted" : "Draft", sent ? "green" : "orange"),
           <Btn onClick={() => preview([m])}>Preview</Btn>,
         ]),
+        { 0: "plain", 1: "fill", 2: "wide", 3: "plain" },
       )}
     </Page>
   );
@@ -3480,6 +3506,7 @@ function History() {
       {table(
         ["Date", "Activity"],
         e.activity.map((a) => [a.time.replace("T", " "), a.text]),
+        { 0: "plain", 1: "wide" },
       )}
     </Page>
   );
@@ -3585,6 +3612,7 @@ function Config() {
               <Btn onClick={() => run({ op: "revoke", id: x.id })}>Revoke</Btn>
             </div>,
           ]),
+          { 1: "plain", 2: "end" },
         )}
       <Form
         onSave={(d) =>
@@ -3818,6 +3846,7 @@ function Portal() {
         table(
           ["Part", "Criterion", "Max", "Description"],
           e.rubric.map((r) => [r.part, r.name, r.max, r.description]),
+          { 0: "plain", 1: "fill", 3: "wide" },
         )}
       {e.results && <Results />}
     </>
