@@ -7,10 +7,16 @@ const json = (body, status = 200) =>
 async function origin(request, env) {
   const incoming = new URL(request.url);
   if (env.API) return env.API.getByName("competition").fetch(request);
-  if (!env.ACCORD_ORIGIN)
+  // The private link needs no public hostname, so plain HTTP stays inside the tunnel.
+  const vpc = env.ACCORD_ORIGIN ? null : env.API_VPC;
+  if (!env.ACCORD_ORIGIN && !vpc)
     return json({ detail: "Configure the Negotiate! API origin." }, 503);
-  const url = new URL(env.ACCORD_ORIGIN);
-  if (url.protocol !== "https:" && url.hostname !== "127.0.0.1")
+  const url = new URL(env.ACCORD_ORIGIN || "http://127.0.0.1:3100");
+  if (
+    !vpc &&
+    url.protocol !== "https:" &&
+    url.hostname !== "127.0.0.1"
+  )
     return json({ detail: "HTTPS origin required." }, 503);
   url.pathname = incoming.pathname;
   url.search = incoming.search;
@@ -31,12 +37,18 @@ async function origin(request, env) {
     headers.set("CF-Access-Client-Id", env.ACCESS_CLIENT_ID);
     headers.set("CF-Access-Client-Secret", env.ACCESS_CLIENT_SECRET);
   }
-  return fetch(url, {
+  const init = {
     method: request.method,
     headers,
     body: request.body,
     redirect: "manual",
-  });
+  };
+  if (!vpc) return fetch(url, init);
+  try {
+    return await vpc.fetch(url, init);
+  } catch {
+    return json({ detail: "The competition server is unavailable." }, 503);
+  }
 }
 
 export async function relay(env, event) {
