@@ -31,6 +31,8 @@ In **Live control**, click **Join meeting**. For a group test, open assigned com
 
 With a local sample server running, Python Playwright installed and Chromium on PATH, run `npm run test:browser` in another terminal. It exercises host sign-up, mobile registration, listing removal, organiser workflows, and a four-person meeting using simulated devices. It creates local test accounts and events, so use a separate development store.
 
+Run `python3 tests/ux_audit.py` against the same server to measure accessibility and layout on every main screen, in both themes and at phone and desktop widths. Results of past design reviews are in the [UX log](docs/ux/LOG.md).
+
 ## The problem
 
 University law societies run negotiation and mooting competitions every term, often co-hosted with another university and a sponsoring law firm. In practice organisers:

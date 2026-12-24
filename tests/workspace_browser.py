@@ -36,6 +36,15 @@ with sync_playwright() as pw:
     click("Registration")
     click("Add competitor")
     field("name").fill("New Player")
+    # Leaving a changed form asks first, and never closes it by accident.
+    page.keyboard.press("Escape")
+    page.get_by_text("Discard your changes?").wait_for()
+    click("Keep editing")
+    page.mouse.click(5, 5)
+    page.get_by_text("Discard your changes?").wait_for()
+    click("Keep editing")
+    assert field("name").input_value() == "New Player"
+    assert field("name").evaluate("el => el === document.activeElement")
     field("email").fill("user@example.org")
     field("uni").fill("Leeds")
     page.locator(".modal input[type=checkbox]").first.check()
@@ -84,7 +93,31 @@ with sync_playwright() as pw:
     click("Save & draft notices")
     page.locator(".modal").wait_for(state="hidden")
     click("Scoring")
-    page.locator("td .btn").first.click()
+    # Unsent scores survive closing the sheet, and focus returns to its button.
+    opener = page.locator("td .btn").first
+    opener.focus()
+    page.keyboard.press("Enter")
+    page.locator(".modal input[type=number]").first.fill("1.5")
+    page.keyboard.press("Escape")
+    page.locator(".modal").wait_for(state="hidden")
+    assert opener.evaluate("el => el === document.activeElement")
+    opener.click()
+    page.get_by_text("Your unsent scores have been restored.").wait_for()
+    assert page.locator(".modal input[type=number]").first.input_value() == "1.5"
+    click("Discard draft")
+    assert page.locator(".modal input[type=number]").first.input_value() == ""
+    click("Undo")
+    assert page.locator(".modal input[type=number]").first.input_value() == "1.5"
+    click("Finish later")
+    # A draft follows the rubric order, so it must not outlive a rubric change.
+    click("Edit rubric")
+    click("Remove")
+    page.keyboard.press("Escape")
+    page.get_by_text("Discard your changes?").wait_for()
+    click("Save")
+    page.locator(".modal").wait_for(state="hidden")
+    opener.click()
+    assert page.locator(".modal input[type=number]").first.input_value() == ""
     for item in page.locator("input[type=number]").all():
         item.fill("2")
     for item in page.locator("textarea").all():
@@ -93,6 +126,37 @@ with sync_playwright() as pw:
     page.locator(".modal").wait_for(state="hidden")
     click("Results")
     page.get_by_text("6", exact=True).first.wait_for()
+    # A judge on a phone keeps a part-finished sheet after a reload.
+    state = page.evaluate(
+        """() => fetch("/api/state", { headers: { "X-Accord": "1" } })
+          .then((r) => r.json())"""
+    )
+    match = state["matches"][-1]
+    token = next(j["token"] for j in state["judges"] if j["id"] in match["judges"])
+    phone = b.new_context(viewport={"width": 390, "height": 844}).new_page()
+    phone.set_default_timeout(12000)
+    phone.on("pageerror", lambda e: errors.append(str(e)))
+    phone.goto("http://127.0.0.1:" + os.getenv("PORT", "3000") + "/#" + token)
+    phone.get_by_role("button", name="Score sheet").last.click()
+    points = phone.get_by_label(
+        state["rubric"][0]["part"] + " · " + state["rubric"][0]["name"]
+    ).first
+    points.fill("4")
+    phone.reload()
+    phone.get_by_role("button", name="Continue score sheet").click()
+    assert points.input_value() == "4"
+    assert phone.evaluate("document.body.scrollWidth <= innerWidth")
+    # The first invalid field must not hide behind the sticky dialog header.
+    points.fill("99")
+    phone.get_by_role("button", name="Submit scores").click()
+    phone.wait_for_timeout(400)
+    assert (
+        points.bounding_box()["y"]
+        >= phone.locator(".modal .cardhead").bounding_box()["y"]
+        + phone.locator(".modal .cardhead").bounding_box()["height"]
+    )
+    phone.close()
+    print("Score drafts OK")
     page.locator(".switch").click()
     click("New competition")
     field("name").fill("Example event")
