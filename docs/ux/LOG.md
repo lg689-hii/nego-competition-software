@@ -6,9 +6,7 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 
 | Severity | Problem | Evidence |
 |---|---|---|
-| 3 | Secondary text and status labels fail contrast in light mode | axe: `#767988` on white is 4.32:1 |
 | 3 | Tables do not adapt to phones | Scoring wraps a match name to about eight lines at 390 px |
-| 2 | Three filters have no accessible name | axe `select-name` on Draw & schedule, Live control and Results |
 | 2 | Server errors appear in a temporary toast, not beside the field | Duplicate email on the registration form |
 | 2 | Optional registration fields are not marked | Registration form |
 | 2 | A reload clears a part-filled registration form | Performed at 390 px |
@@ -17,7 +15,14 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 | 2 | After signing out, Back shows an owner sign-in message with no form | Found in review |
 | 2 | "Open competition pack" in the meeting room takes the owner to the marketplace | Source: the link has no workspace address |
 | 1 | Navigation items are buttons, so a screen cannot be opened in a new tab from the sidebar | Source |
+| 2 | A society's custom accent colour can make buttons and links unreadable | `#ffd400` gives 1.43:1 on Create. See the question below |
+| 2 | Input borders are faint | 1.34:1 in light mode, 1.65 to 1.89:1 in dark mode |
+| 1 | In dark mode, calendar days outside the month look the same as days in it | Found in review |
 | 1 | Font sizes drift, with many under 12 px | 22 pixel sizes across the stylesheets |
+
+### Questions for the owner
+
+- Should Accord reject a brand accent that is too pale for white button text, or keep the colour and switch to dark text? Rejecting is simpler but changes what the settings API accepts.
 
 ## Cycle 1 · 24 December 2026 · Unsent scores are no longer lost
 
@@ -50,3 +55,19 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Evidence after:** reload, Back, Forward and leaving a lobby all return to the right screen, for owners and helper links. The review found that the phone sidebar stayed open on Back and that a lobby visit cost an extra Back press. Both are fixed.
 
 **Still uncertain, needs real users:** when a dialog is the first thing opened after arriving, Back leaves the site after the browser's warning instead of closing the dialog.
+
+## Cycle 3 · 24 December 2026 · Text is readable and controls are named on every screen
+
+**Problem and severity:** 3. Anyone who had chosen dark mode met a sign-up dialog with near-black text on a near-black background. Secondary text and status labels also fell below the accessibility minimum on every light screen. An independent reviewer rated it 3, driven by the sign-up dialog.
+
+**Evidence before:** the dialog heading was 1.28:1. Main secondary text was 4.32:1, green status labels 4.08:1 and sidebar headings 2.94:1, against a minimum of 4.5:1. The audit counted 510 failing nodes at 1280 px light across 25 views.
+
+**Guidance used:** WCAG 2.2 criteria [1.4.3 Contrast, 2.1.1 Keyboard, 2.5.3 Label in Name, 2.5.8 Target Size and 4.1.2 Name, Role, Value](https://www.w3.org/WAI/WCAG22/quickref/).
+
+**Change:** seven stray greys became one token, and status colours became named pairs. The public site always uses its light palette. Filters, wide tables, the calendar and meeting controls have names and keyboard access. Meeting buttons now use the same words on screen and for screen readers, and Send is large enough to tap. `tests/ux_audit.py` fails on any automated WCAG A or AA violation.
+
+**Alternatives rejected:** a dark version of the public site, because the illustrations and cards have no dark design. Changing each failing element alone, because the stray colours were the cause.
+
+**Evidence after:** zero automated violations across 29 views, at two widths and in both themes. The review found that a zero count hid several faults, including an overdue colour that never applied and a meeting room the audit never opened. Those were fixed and the audit now covers the meeting room and an empty calendar.
+
+**Still uncertain:** automated checks find only some accessibility problems. No screen reader was used, and the match dialog and disabled states were not checked.

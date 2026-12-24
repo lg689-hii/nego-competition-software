@@ -758,8 +758,10 @@
 .conversation button[title] {
   color: #1769e8;
   position: absolute;
-  right: 12px;
-  top: 14px;
+  right: 4px;
+  top: 6px;
+  width: 33px;
+  height: 33px;
 }
 @media (max-width: 1110px) {
   .vc-dock {

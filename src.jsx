@@ -304,9 +304,32 @@ function Form({
     </form>
   );
 }
+// Keyboard users can reach the area only when there is something to scroll.
+function Scroll({ label, children }) {
+  const ref = useRef();
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    const watch = new ResizeObserver(() =>
+      setWide(el.scrollWidth > el.clientWidth),
+    );
+    watch.observe(el);
+    watch.observe(el.firstElementChild);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className="scroll"
+      {...(wide && { tabIndex: 0, role: "region", "aria-label": label })}
+    >
+      {children}
+    </div>
+  );
+}
 function table(cols, rows) {
   return rows.length ? (
-    <div className="scroll">
+    <Scroll label={cols.find(Boolean) + " table"}>
       <table>
         <thead>
           <tr>
@@ -325,7 +348,7 @@ function table(cols, rows) {
           ))}
         </tbody>
       </table>
-    </div>
+    </Scroll>
   ) : (
     <Empty>No entries yet</Empty>
   );
@@ -931,7 +954,7 @@ function App() {
             <a
               href="/"
               style={{ color: "inherit" }}
-              aria-label="Explore competitions"
+              aria-label={(e.brand || "Accord") + " · Explore competitions"}
             >
               <Brand />
             </a>
@@ -1071,7 +1094,7 @@ function App() {
             <a
               href="/"
               style={{ color: "inherit" }}
-              aria-label="Explore competitions"
+              aria-label={(e.brand || "Accord") + " · Explore competitions"}
             >
               <Brand />
             </a>
@@ -2287,7 +2310,11 @@ function Draw() {
       }
     >
       <div className="toolbar">
-        <select value={filter} onChange={(ev) => set(ev.target.value)}>
+        <select
+          aria-label="Round"
+          value={filter}
+          onChange={(ev) => set(ev.target.value)}
+        >
           <option value="">All rounds</option>
           {rounds().map((r) => (
             <option key={r}>{r}</option>
@@ -2525,7 +2552,7 @@ function CalendarView() {
         </>
       }
     >
-      <div className="scroll">
+      <Scroll label="Month calendar">
         <div className="month">
           {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((k) => (
             <b key={k}>{k}</b>
@@ -2547,7 +2574,7 @@ function CalendarView() {
             );
           })}
         </div>
-      </div>
+      </Scroll>
     </Page>
   );
 }
@@ -2602,7 +2629,11 @@ function Live() {
       }
     >
       <div className="toolbar">
-        <select value={filter} onChange={(ev) => set(ev.target.value)}>
+        <select
+          aria-label="Slot"
+          value={filter}
+          onChange={(ev) => set(ev.target.value)}
+        >
           <option value="">All slots</option>
           {e.slots.map((s) => (
             <option key={s.id} value={s.id}>
@@ -3260,7 +3291,11 @@ function Results() {
     >
       {e.roundResults && (
         <div className="toolbar">
-          <select value={r} onChange={(ev) => set(ev.target.value)}>
+          <select
+            aria-label="Round"
+            value={r}
+            onChange={(ev) => set(ev.target.value)}
+          >
             <option value="">All rounds</option>
             {rounds().map((x) => (
               <option key={x}>{x}</option>

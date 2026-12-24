@@ -3,7 +3,14 @@
     14px "Inter Variable",
     sans-serif;
   color: #232432;
-  --muted: #767988;
+  /* Text colours meet 4.5:1 on every light surface they are used on. */
+  --muted: #666978;
+  --ok: #0f7355;
+  --ok-bg: #def7ee;
+  --warn: #8f5605;
+  --warn-bg: #fff2d9;
+  --danger: #b23c42;
+  --danger-bg: #ffebeb;
   --line: #e6e6ec;
   --purple: #6b4be5;
   --side: 238px;
@@ -163,7 +170,7 @@ nav {
   padding-bottom: 24px;
 }
 h4 {
-  color: #90919f;
+  color: var(--muted);
   font-size: 10.5px;
   text-transform: uppercase;
   letter-spacing: 0.085em;
@@ -332,7 +339,7 @@ header .btn {
   justify-content: flex-start;
   padding: 6px 9px;
   background: #fafafc;
-  color: #8b8c99;
+  color: var(--muted);
   font-weight: 420;
   border-color: var(--line);
 }
@@ -395,7 +402,7 @@ main {
   white-space: nowrap;
 }
 .pill {
-  color: #187c60;
+  color: var(--ok);
   gap: 6px;
   background: #d6f5e8;
   border: 1px solid #c5eedf;
@@ -552,25 +559,25 @@ footer {
 }
 time {
   font-size: 12px;
-  color: #707180;
+  color: var(--muted);
   width: 68px;
   text-align: right;
   margin-right: 3px;
 }
 .due {
-  color: #e15e57;
+  color: var(--danger);
 }
 .red {
-  background: #ffebeb;
-  color: #c54a4f;
+  background: var(--danger-bg);
+  color: var(--danger);
 }
 .orange {
-  background: #fff2d9;
-  color: #aa6a0a;
+  background: var(--warn-bg);
+  color: var(--warn);
 }
 .green {
-  background: #def7ee;
-  color: #138563;
+  background: var(--ok-bg);
+  color: var(--ok);
 }
 .purple {
   background: #eeeaff;
@@ -661,7 +668,7 @@ td {
 }
 th {
   background: #f9f9fc;
-  color: #737482;
+  color: var(--muted);
   font-size: 12px;
   font-weight: 590;
   white-space: nowrap;
@@ -764,10 +771,14 @@ textarea {
   font-weight: 420;
   min-width: 0;
 }
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 input:focus,
 select:focus,
 textarea:focus {
-  outline: 2px solid #dcd5ff;
+  outline: 2px solid #8362ef;
   border-color: #957ef0;
 }
 textarea {
@@ -856,7 +867,7 @@ footer {
   text-align: center;
   place-items: center;
   gap: 16px;
-  color: #888799;
+  color: var(--muted);
   padding: 42px 12px;
 }
 .portal {
@@ -1313,15 +1324,15 @@ input[type="color"] {
   overflow-wrap: anywhere;
 }
 .month button.todo {
-  background: #dff5ee;
-  color: #117d63;
+  background: var(--ok-bg);
+  color: var(--ok);
 }
 .month button.deadline {
   background: #ffead9;
   color: #a5500e;
 }
 .month .dim {
-  color: #a7a5b1;
+  color: var(--muted);
   background: #f9f9fc;
 }
 .broadcast input {
@@ -1394,6 +1405,9 @@ input[type="color"] {
   :is(.icon, .stat strong, nav button, header b, .add, time, .switch span + b) {
   color: #dcdce7;
 }
+[data-theme="dark"] time.due {
+  color: #ff9d98;
+}
 [data-theme="dark"] .leaving {
   background: #43361c;
   color: #fff2d9;
@@ -1424,7 +1438,7 @@ input[type="color"] {
 [data-theme="dark"] :is(.up, .task, .add) {
   border-color: var(--line);
 }
-[data-theme="dark"] :is(.work, .portal, .modal) .link {
+[data-theme="dark"] :is(.work, .portal, .modal) :is(.link, legend) {
   color: #bfafff;
 }
 [data-theme="dark"] .vc-panel {

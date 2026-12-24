@@ -66,7 +66,13 @@ def audit(width, height, theme, out):
     axe = (ROOT / "node_modules/axe-core/axe.min.js").read_text()
     results = {}
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
+        browser = pw.chromium.launch(
+            executable_path=shutil.which("chromium"),
+            args=[
+                "--use-fake-device-for-media-stream",
+                "--use-fake-ui-for-media-stream",
+            ],
+        )
         context = browser.new_context(
             viewport={"width": width, "height": height},
             reduced_motion="reduce",
@@ -110,6 +116,11 @@ def audit(width, height, theme, out):
         for name in SCREENS:
             visit(name)
             record(name)
+            if name == "Calendar":
+                # An empty month has no buttons to bring it into keyboard reach.
+                for _ in range(6):
+                    page.get_by_role("button", name="Next month").click()
+                record("Empty calendar")
         dialog("Create dialog", page.get_by_role("button", name="Create", exact=True))
         visit("Registration")
         dialog(
@@ -140,6 +151,13 @@ def audit(width, height, theme, out):
             page.goto(BASE + path)
             page.locator(ready).first.wait_for()
             record(name)
+        page.get_by_role("button", name="Open meeting").click()
+        page.locator(".tools.center").wait_for()
+        for name in ["Participants", "Chat", "Scores"]:
+            tool = page.locator(".tool", has_text=name)
+            if "selected" not in tool.get_attribute("class"):
+                tool.click()
+            record("Meeting " + name.lower())
         browser.close()
     return results
 
@@ -173,6 +191,16 @@ def main():
             f"{sum(bool(r['overflow']) for r in rows):>10}"
         )
     print("Details and screenshots:", out)
+    problems = [
+        f"{width} {theme} · {screen} · {node}"
+        for width, _, theme in RUNS
+        for screen, row in json.loads(
+            (out / f"{width}-{theme}.json").read_text()
+        ).items()
+        for node in row["nodes"]
+    ]
+    if problems:
+        sys.exit("\n".join(problems[:40]))
 
 
 if __name__ == "__main__":

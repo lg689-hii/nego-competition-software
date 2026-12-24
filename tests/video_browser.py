@@ -159,11 +159,11 @@ with sync_playwright() as pw:
         expect(a.locator("input[name=text]")).to_have_value("")
         button(a, "Unmute").wait_for()
         button(a, "Share screen").click()
-        button(a, "Stop presenting").wait_for()
+        button(a, "Stop share").wait_for()
         b.wait_for_function(
             """()=>document.querySelector('.presenting video')?.videoWidth>0"""
         )
-        button(a, "Stop presenting").click()
+        button(a, "Stop share").click()
         print("screen share OK")
         for page in [a, b]:
             button(page, "Agreement").click()

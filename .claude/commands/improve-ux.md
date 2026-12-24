@@ -55,24 +55,17 @@ Start from these sources and search for more specific research when a problem ca
 
 1. Read `docs/ux/LOG.md` if it exists. It holds the backlog, past decisions and rejected ideas. Continue from it.
 2. Install and build using the README. Start the app with `ACCORD_DATA` pointing to a new temporary directory, so test data never touches a real store. Open `/` for the marketplace and `/?demo=1` for the populated workspace. Use only synthetic data.
-3. If `tests/ux_audit.py` does not exist, create it with Python Playwright and axe-core. For the marketplace, all 16 workspace screens, open dialogs, the participant and judge portals and the meeting lobby, it should record:
+3. Use `tests/ux_audit.py` to measure the site, and extend it when a cycle touches a screen or state it does not open. For the marketplace, all 16 workspace screens, open dialogs, the participant and judge portals and the meeting lobby and room, it records:
    - axe violations by rule and node count, using the WCAG 2.0, 2.1 and 2.2 A and AA tags
    - controls under 24 × 24 CSS px, text under 12 px and horizontal page overflow
    - a screenshot
 
-   Cover 390 × 844 and 1280 × 860, light and dark. Give each combination its own process, run at most as many at once as there are CPU cores, and keep the whole audit to about a minute. Wait for content to render before measuring.
+   It covers 390 × 844 and 1280 × 860, light and dark, in parallel. Keep the whole audit to about a minute. Wait for content to render before measuring.
 4. Run the audit, the unit tests and the browser tests. Save the numbers as the baseline. If anything already fails, record it before you change code.
 
-### What is already known
+Restart the local server after every `npm run build`. The development server can lose its files during a rebuild and answer 404 until it restarts.
 
-Measured on 24 December 2026 against the demo workspace. Re-check each one before acting, because it may have been fixed.
-
-- **Navigation is not in the URL.** From Judges, a reload returns to Overview and Back leaves the workspace for the marketplace. Screens cannot be linked, and the page title never names the screen.
-- **Secondary text fails contrast in light mode.** `--muted` `#767988` on white is 4.32:1 and the green status pill (`#138563` on `#def7ee`) is 4.08:1, against the 4.5:1 minimum. Sidebar headings are 2.94:1. Registration alone has 76 failing nodes. This is a token problem, so fix it at the token.
-- **Some selects have no accessible name** on Draw & schedule, Live control and Results.
-- **Tables do not adapt to phones.** On Scoring, the match name wraps to about eight lines beside each button. On Registration, columns are cut off with no cue to scroll.
-- **Server errors appear in a temporary toast**, not beside the field, and optional fields are not marked in the registration form.
-- **Text is small and sizes drift.** There are over 20 font sizes, including 10, 10.5, 11, 11.5, 13.5 and 13.7 px. Registration has 131 text elements under 12 px at desktop width.
+The known problems are in the backlog at the top of the log. Re-check each one before acting, because it may have been fixed.
 
 ## Each cycle
 
