@@ -242,6 +242,28 @@ function Icon({ icon: I, title, ...props }) {
     </button>
   );
 }
+// A fault in one screen or dialog must not blank the whole app.
+class Boundary extends React.Component {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="empty" role="alert">
+        <b>Something went wrong here</b>
+        <p>
+          Anything you saved is safe. Reload the page to carry on. If it happens
+          again, note what you were doing and tell your organiser.
+        </p>
+        <Btn primary onClick={() => location.reload()}>
+          Reload page
+        </Btn>
+      </div>
+    );
+  }
+}
 function Empty({ children }) {
   return <div className="empty">{children}</div>;
 }
@@ -1292,7 +1314,9 @@ function App() {
             </header>
             {connection}
             <main>
-              <Screen />
+              <Boundary key={screen}>
+                <Screen />
+              </Boundary>
             </main>
           </div>
         </div>
@@ -1331,12 +1355,14 @@ function App() {
               {date(e.start)} – {date(e.end)} · {e.format} · {e.mode} · {e.zone}
             </p>
           )}
-          <Portal />
+          <Boundary>
+            <Portal />
+          </Boundary>
         </div>
       )}
       {modal ? (
         <Modal key={modal.title} {...modal} status={status}>
-          {modal.body}
+          <Boundary>{modal.body}</Boundary>
         </Modal>
       ) : (
         status
@@ -1701,7 +1727,14 @@ function Overview() {
 }
 function Availability({ value = [] }) {
   return (
-    <fieldset>
+    // Enter on a tick box would send the form, so let it tick the box instead.
+    <fieldset
+      onKeyDown={(ev) => {
+        if (ev.key !== "Enter" || ev.target.type !== "checkbox") return;
+        ev.preventDefault();
+        ev.target.click();
+      }}
+    >
       <legend>Availability · {e.zone}</legend>
       <ProblemWith name={"s" + e.slots[0]?.id} />
       {e.slots.map((s) => (
@@ -1888,7 +1921,7 @@ function Registration({ p = {}, judges = false }) {
       {judges ? (
         <>
           <Field
-            label="Former teammate emails (space separated)"
+            label="Former teammates’ emails, separated by spaces"
             name="conflicts"
             required={false}
             value={p.conflicts}
@@ -1964,8 +1997,8 @@ function Registered({ name, email, mode, partner, slots }) {
       <ol>
         {mode === "Team" && (
           <li>
-            Ask {partner} to register too, and to enter {email} as their
-            partner’s email address.
+            If {partner} has not registered yet, ask them to. They need to enter{" "}
+            {email} as their partner’s email address.
           </li>
         )}
         <li>
@@ -1975,7 +2008,9 @@ function Registered({ name, email, mode, partner, slots }) {
         <li>
           {slots.length
             ? "Use that link if the times you can play change."
-            : "Use that link to add the times you can play. You cannot be given a match until you do."}
+            : e.slots.length
+              ? "Use that link to add the times you can play. You cannot be given a match until you do."
+              : "The match times are not set yet. Use that link later to say when you can play."}
         </li>
       </ol>
       {!!slots.length && (
@@ -2427,13 +2462,33 @@ function MatchList({ matches, direct = false }) {
     </>
   );
 }
-function Move({ m, pools }) {
-  const [sid, set] = useState(m.slot),
+// The server lists only times with enough free judges. Keep the current time in
+// the form even when it is not one of them, because that is what needs fixing.
+async function editMatch(m, to = m.slot) {
+  const pools = await request({ op: "options", id: m.id });
+  show("Edit match", <Move m={m} to={to} pools={{ [m.slot]: [], ...pools }} />);
+}
+// Moving a match must not replace its judges unless the organiser agrees.
+async function moveMatch(id, to) {
+  const m = by(e.matches, id);
+  if (!m || m.slot === to) return;
+  const pools = await request({ op: "options", id });
+  if (!m.judges.every((j) => pools[to]?.includes(j))) return editMatch(m, to);
+  run(
+    { op: "move", id, slot: to, judges: m.judges },
+    "Match moved." +
+      (m.room ? " Open it to choose a room for the new time." : ""),
+  );
+}
+function Move({ m, to, pools }) {
+  const [sid, set] = useState(to),
     [chosen, choose] = useState(m.judges);
   const judges = chosen.filter((j) => pools[sid].includes(j));
   return (
     <Form
       onSave={(d) => {
+        if (pools[sid].length < e.panel)
+          throw new Error("Choose a time when enough judges are free.");
         // With none chosen the server would pick judges without saying so.
         if (judges.length !== e.panel)
           throw Object.assign(
@@ -2464,7 +2519,16 @@ function Move({ m, pools }) {
           chosen
         </legend>
         <ProblemWith name={"j" + pools[sid][0]} />
-        {!pools[sid].length && <p>No judge is free at this time.</p>}
+        {pools[sid].length < e.panel ? (
+          <p>
+            Not enough judges are free at this time. Choose another time above,
+            or change a judge’s availability in Judges.
+          </p>
+        ) : (
+          m.judges
+            .filter((j) => !pools[sid].includes(j))
+            .map((j) => <p key={j}>{judge(j)} is not free at this time.</p>)
+        )}
         {pools[sid].map((j) => (
           <label className="check" key={j}>
             <input
@@ -2521,17 +2585,7 @@ function matchInfo(m) {
       <div className="actions">
         <Join m={m} />
         {admin() && !Object.keys(m.sheets).length && (
-          <Btn
-            onClick={async () =>
-              show(
-                "Move or edit match",
-                <Move
-                  m={m}
-                  pools={await request({ op: "options", id: m.id })}
-                />,
-              )
-            }
-          >
+          <Btn onClick={() => editMatch(m).catch((err) => toast(err.message))}>
             Edit match
           </Btn>
         )}
@@ -2745,13 +2799,8 @@ function Draw() {
                 }}
                 onDrop={(ev) => {
                   ev.preventDefault();
-                  run(
-                    {
-                      op: "move",
-                      id: ev.dataTransfer.getData("text/plain"),
-                      slot: s.id,
-                    },
-                    "Match moved. Open it to check the judges and room, which can change with the time.",
+                  moveMatch(ev.dataTransfer.getData("text/plain"), s.id).catch(
+                    (err) => toast(err.message),
                   );
                 }}
               >
@@ -3105,7 +3154,11 @@ function Live() {
   reach.current = connected.map((m) => m.id);
   function announce() {
     // Different words are a new announcement, so every room should get them.
-    if (!job.sending && job.text !== text) job = { text, done: [] };
+    if (job.sending && job.text !== text)
+      return toast(
+        "The last announcement is still being sent. Try again soon.",
+      );
+    if (job.text !== text) job = { text, done: [] };
     show(
       "Send this announcement?",
       <Announcement
@@ -4343,7 +4396,7 @@ function Portal() {
         <p>All times are {e.zone} time.</p>
       ) : (
         <p>
-          {p.slots.length
+          {p.slots.length || !e.slots.length
             ? "You have no matches yet. They appear here once the organiser has made the draw."
             : "You have no matches yet, and you have not said when you are free. Change your availability below so that you can be given one."}
         </p>
@@ -4498,4 +4551,8 @@ function Portal() {
     </>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(
+  <Boundary>
+    <App />
+  </Boundary>,
+);

@@ -272,3 +272,21 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Evidence after:** `tests/flows_browser.py` checks the order, the side and the judge's main button before and after a match.
 
 **Still uncertain:** whether judges look for the score sheet before the match ends.
+
+## Cycle 16 · 25 December 2026 · A match without a judge can still be edited
+
+**Problem and severity:** 4. If no judge was free at a match's time, "Edit match" turned the whole app into a blank page. That is the moment an organiser most needs it. The fault is older than these cycles and was found by the reviewer of cycle 13. Any fault in any screen blanked everything, with no way back.
+
+**Evidence before:** the reviewer withdrew a match's judge with nobody else free, then chose "Edit match". The page went white.
+
+**Guidance used:** [NN/g heuristics 5 and 9](https://www.nngroup.com/articles/ten-usability-heuristics/).
+
+**Change:** the current time always stays in the form, which says that too few judges are free and what to do. It names a judge who is not free at a new time. Dragging a match keeps its judges, or opens this form if they are not free there. Dropping it where it was does nothing. A fault in one screen or window now shows a message there and leaves the menu working.
+
+**Alternatives rejected:** disabling "Edit match", because the organiser needs it to find another time.
+
+**Evidence after:** `tests/flows_browser.py` repeats the reported case, both drags and a deliberate fault.
+
+**Review of cycles 12 and 13:** the reviewer kept both. Besides the blank page, Enter on a tick box could register a student without times, and new announcement text could be confused with one still being sent. Both are fixed.
+
+**Still uncertain:** faults are not reported to anyone. Error reporting would be a form of analytics, so it needs the owner's decision.

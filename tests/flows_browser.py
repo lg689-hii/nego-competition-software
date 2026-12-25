@@ -180,3 +180,67 @@ with flows() as (start, link):
     first.wait_for()
     assert first.locator(".primary").all_inner_texts() == ["Score sheet"]
     print("Personal pages OK")
+
+    # A match whose time has lost its judges can still be edited, and moving it
+    # asks about judges instead of swapping them.
+    page = start()
+    match = state(page)["matches"][0]
+    slot = match["slot"]
+    later = next(
+        s["id"]
+        for s in state(page)["slots"]
+        if s["round"] == "Preliminary round 1" and s["id"] != slot
+    )
+
+    extra = {}
+
+    def drag(card, target):
+        """Hold a match over a time until the app marks it as allowed."""
+        section = page.locator(f'[data-slot="{target}"]')
+        card.hover()
+        page.mouse.down()
+        section.locator("h3").hover()
+        page.locator(f'[data-slot="{target}"].valid').wait_for()
+        section.locator("h3").hover()
+        page.mouse.up()
+
+    def options(route):
+        body = route.request.post_data_json
+        if body["op"] != "options":
+            return route.continue_()
+        others = [j["id"] for j in state(page)["judges"] if j["id"] not in match["judges"]]
+        route.fulfill(json={**extra, later: others[:2]})
+
+    page.route("**/api/action", options)
+    visit(page, "draw-schedule")
+    page.locator("button.match").first.click()
+    click(page, "Edit match")
+    form = page.locator("dialog form")
+    form.get_by_text("Not enough judges are free at this time").wait_for()
+    click(page, "Save & draft notices")
+    form.get_by_text("Choose a time when enough judges are free").wait_for()
+    form.locator('[name="slot"]').select_option(later)
+    form.get_by_text("is not free at this time").wait_for()
+    page.keyboard.press("Escape")
+    click(page, "Discard")
+    page.locator("dialog").wait_for(state="hidden")
+    card = page.locator("button.match").first
+    drafts = len(state(page)["drafts"])
+    extra[slot] = match["judges"]
+    drag(card, slot)
+    page.wait_for_timeout(300)
+    assert len(state(page)["drafts"]) == drafts
+    drag(card, later)
+    form.get_by_text("is not free at this time").wait_for()
+    assert state(page)["matches"][0]["slot"] == slot
+    print("Edit without judges OK")
+
+    # A fault in one screen leaves the menu and the other screens working.
+    page = start()
+    data = {**state(page), "activity": None}
+    page.route("**/api/state", lambda route: route.fulfill(json=data))
+    page.goto(page.url.split("?")[0] + "?demo=1&page=activity")
+    page.get_by_role("alert").get_by_text("Something went wrong here").wait_for()
+    page.locator("nav button", has_text="Teams").click()
+    page.get_by_role("heading", name="Teams", exact=True).wait_for()
+    print("Faults contained OK")
