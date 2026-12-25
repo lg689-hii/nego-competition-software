@@ -166,6 +166,16 @@ with flows() as (start, link):
     form.wait_for_timeout(400)
     assert asked == ["beforeunload"]
     assert form.locator('[name="uni"]').input_value() == "Leeds"
+    # Registration closing meanwhile does not wipe what has been typed.
+    closed = {**form.evaluate(
+        """() => fetch("/api/state", { headers: { "X-Accord": "1",
+          "X-Access": location.hash.slice(1) } }).then((r) => r.json())"""
+    ), "open": False}
+    form.route("**/api/state", lambda route: route.fulfill(json=closed))
+    form.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    form.wait_for_timeout(300)
+    assert form.locator('[name="uni"]').input_value() == "Leeds"
+    form.unroute("**/api/state")
     click(form, "Register")
     form.get_by_role("alert").get_by_text("You have not ticked any times").wait_for()
     assert not [p for p in state(page)["people"] if p["name"] == "Noor Example"]
@@ -281,6 +291,13 @@ with flows() as (start, link):
     assert form.locator('[name="body"]').input_value() == "Hello {first_name}"
     form.locator('[name="template"]').select_option("Greeting")
     assert state(page)["templates"]["Greeting"] == "Hello {first_name}"
+    # Changing your mind about closing puts the cursor back in the window.
+    click(page, "Save as template")
+    form.get_by_label("Template name").fill("Second")
+    click(page, "Do not save")
+    page.keyboard.press("Escape")
+    click(page, "Keep editing")
+    assert page.evaluate("!!document.activeElement.closest('dialog form')")
     print("Template OK")
 
     # Menu items are links, so a screen can be opened in its own tab.

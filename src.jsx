@@ -214,7 +214,7 @@ function Brand() {
         <path d="M1 25 13 4Q16-1 19 4l3 5-11 19H4Q0 28 1 25" />
         <path d="M14 28 23.6 12 31 25Q32 28 28 28Z" fill="#a28df9" />
       </svg>
-      {e?.brand || "Negotiate!"}
+      <span>{e?.brand || "Negotiate!"}</span>
     </div>
   );
 }
@@ -591,7 +591,11 @@ function Modal({ title, wide, status, children }) {
           <Btn
             autoFocus
             onClick={() => {
-              edited.current.focus();
+              // The field may be gone, so fall back to the window's first one.
+              (edited.current.isConnected
+                ? edited.current
+                : ref.current.querySelector("input, select, textarea")
+              )?.focus();
               setLeaving(null);
             }}
           >
@@ -961,12 +965,18 @@ function App() {
     // Before the workspace has opened, the opening screen says what is wrong.
     const onOffline = () => loaded.current && setOffline("No connection.");
     const onOnline = () => {
-      if (loaded.current) refresh();
+      // New details could replace a form that is being filled in, for example
+      // when registration has just closed. Sending it will say so instead.
+      if (loaded.current && unsaved) setOffline("");
+      else if (loaded.current) refresh();
       else if (fault.current === "passing") openWorkspace();
     };
     // Someone coming back to this tab should see today's matches.
     const onReturn = () =>
-      document.visibilityState === "visible" && loaded.current && refresh();
+      document.visibilityState === "visible" &&
+      loaded.current &&
+      !unsaved &&
+      refresh();
     document.addEventListener("visibilitychange", onReturn);
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
@@ -4089,7 +4099,7 @@ function Composer() {
               }}
             />
           </label>
-          {naming.trim() in e.templates && (
+          {Object.hasOwn(e.templates, naming.trim()) && (
             <small>This replaces the template that has this name.</small>
           )}
           <div className="actions">

@@ -42,6 +42,8 @@
   color: #21213c;
 }
 .mk-brand .brand {
+  overflow-wrap: normal;
+  white-space: nowrap;
   min-height: auto;
   padding: 0;
   margin-right: 28px;

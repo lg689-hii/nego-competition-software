@@ -6,6 +6,12 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 
 | Severity | Problem | Evidence |
 |---|---|---|
+| 3 | A helper can still replace someone's entry by adding a second one with the same email address | Performed in review. The form warns, and the full fix is in the question below |
+| 2 | On phones the meeting toolbar needs a sideways swipe to reach "Scores", "Help" and "Settings" | Measured at 320 and 390 px |
+| 2 | A judge's mistyped email address cannot be corrected | See the question below |
+| 1 | A withdrawn competitor can register again through the public link | Found in review |
+| 1 | Settings has 24 fields in one ungrouped form | Needs organisers to sort them first |
+| 1 | A staff member who joined by private link copies that link when copying a menu item's address | Found in review. The address bar already shows it |
 
 ### Questions for the owner
 
@@ -328,3 +334,11 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Evidence after:** `tests/forms_browser.py` saves a template, opens a menu item in a new tab and follows the sign-in button. Three older scripts looked for menu buttons. They now look for links with the same names, and check the same things as before.
 
 **Still uncertain:** the pack link for an owner was checked in the source, not in a live meeting.
+
+## Final reviews · 25 December 2026
+
+Cycles 17, 18 and 19 were each kept by an independent reviewer. The last reviewer also walked through a draw, a registration, a score sheet and publication at 390 px, and compared the safeguards with the version before cycle 5. They found nothing above severity 1 there and no weakened safeguard. No server code changed.
+
+Fixed afterwards: a part-filled registration was lost if registration closed while the student was in another tab. A long brand name slid under the competition switcher. The dark picture still showed an edge, a pale brand colour hid tick boxes, and "Negotiate!" broke across lines at 320 px. The reviewer opened the meeting's pack link as an organiser and as a judge, and it now goes to Briefs for the organiser.
+
+Not checked in any cycle: Safari, Firefox, real phones, screen readers, real email or real users.
