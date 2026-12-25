@@ -415,14 +415,13 @@ function Tool({
 }) {
   return (
     <button
-      aria-label={title}
+      aria-label={title === label ? undefined : title}
       title={title}
       className={"tool " + cls + (active ? " selected" : "")}
       onClick={click}
     >
       <I size={22} />
-      <span>{label}</span>
-      {!!extra && <em>{extra}</em>}
+      <span>{label}</span> {!!extra && <em>{extra}</em>}
     </button>
   );
 }
@@ -657,8 +656,8 @@ export default function Meeting({ event, match, slot, request, leave, when }) {
                   </button>
                 )}
                 <small>
-                  Browser audio and video are encrypted in transit. Accord does
-                  not record meetings.
+                  Browser audio and video are encrypted in transit. Negotiate!
+                  does not record meetings.
                 </small>
               </div>
             </>
@@ -770,7 +769,7 @@ export default function Meeting({ event, match, slot, request, leave, when }) {
                     </button>
                     <a
                       className="vc-text"
-                      href={"/" + location.hash}
+                      href={"/" + (location.hash || "?workspace=1&page=briefs")}
                       target="_blank"
                       rel="noreferrer"
                     >
@@ -805,7 +804,7 @@ export default function Meeting({ event, match, slot, request, leave, when }) {
                   icon={c.video ? Video : VideoOff}
                   cls={!c.video ? "muted" : ""}
                   title={c.video ? "Stop camera" : "Start camera"}
-                  label={c.video ? "Stop video" : "Start video"}
+                  label={c.video ? "Stop camera" : "Start camera"}
                   click={() => c.toggle("video")}
                 />
               </div>
@@ -813,7 +812,6 @@ export default function Meeting({ event, match, slot, request, leave, when }) {
             <div className="tools center">
               <Tool
                 icon={Users}
-                title="People"
                 label="Participants"
                 active={panel === "People"}
                 click={() => open("People")}
@@ -831,7 +829,7 @@ export default function Meeting({ event, match, slot, request, leave, when }) {
                   icon={MonitorUp}
                   cls="present"
                   label={c.screen ? "Stop share" : "Share"}
-                  title={c.screen ? "Stop presenting" : "Share screen"}
+                  title={c.screen ? "Stop share" : "Share screen"}
                   click={() => c.toggle("screen")}
                 />
               )}

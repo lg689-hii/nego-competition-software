@@ -8,7 +8,7 @@ import {
   Sun,
   Moon,
 } from "lucide-react";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   LayoutDashboard,
@@ -53,12 +53,14 @@ import Papa from "papaparse";
 import "@fontsource-variable/inter";
 import "./style.css";
 import Marketplace from "./Marketplace";
+import { scoreDraft } from "./drafts";
+import { accentShades } from "./accent.js";
 const params = new URLSearchParams(location.search);
 const isMarket =
   !location.hash &&
   !["meeting", "workspace", "billing", "demo"].some((k) => params.has(k));
 
-let e, go, show, close, toast, run, reload, openForm, copyLink;
+let e, go, show, close, dismiss, toast, run, reload, openForm, copyLink;
 const nav = {
   Overview: LayoutDashboard,
   Registration: ClipboardList,
@@ -77,6 +79,53 @@ const nav = {
   Activity: Activity,
   Settings: Settings,
 };
+// Each workspace screen has its own address, so reload, Back and shared links
+// work. Private staff links keep their token in the fragment.
+const slug = (name) => name.toLowerCase().replace(/[^a-z]+/g, "-");
+const helperPages = Object.keys(nav).filter((_, i) =>
+  [0, 1, 2, 3, 4, 6].includes(i),
+);
+const canOpen = (name) => e?.role !== "Helper" || helperPages.includes(name);
+function currentPage() {
+  const query = new URLSearchParams(location.search);
+  if (query.has("billing")) return "Billing";
+  return (
+    Object.keys(nav).find((name) => slug(name) === query.get("page")) ||
+    "Overview"
+  );
+}
+function pageUrl(name) {
+  const query = new URLSearchParams(location.search);
+  query.delete("billing");
+  if (!location.hash && !query.has("demo")) query.set("workspace", "1");
+  query.set("page", slug(name));
+  return "/?" + query + location.hash;
+}
+let address = location.href;
+// True while a page form, such as Settings, holds changes that are not saved.
+let unsaved = false;
+function leaveSafely(next) {
+  if (!unsaved) return next();
+  show(
+    "Leave without saving?",
+    <>
+      <p>Your changes on this page have not been saved.</p>
+      <footer>
+        <Btn data-focus onClick={() => close()}>
+          Keep editing
+        </Btn>
+        <Btn
+          onClick={() => {
+            unsaved = false;
+            next();
+          }}
+        >
+          Leave without saving
+        </Btn>
+      </footer>
+    </>,
+  );
+}
 const headers = () => ({
   "X-Accord": "1",
   "X-Base": location.origin,
@@ -89,6 +138,10 @@ async function request(data, path, blob = false) {
     headers: { ...headers(), "Content-Type": "application/json" },
     method: data ? "POST" : "GET",
     body: data ? JSON.stringify(data) : undefined,
+  }).catch(() => {
+    throw Error(
+      "Could not reach Negotiate! Check your connection and try again.",
+    );
   });
   if (!r.ok)
     throw Object.assign(
@@ -161,7 +214,7 @@ function Brand() {
         <path d="M1 25 13 4Q16-1 19 4l3 5-11 19H4Q0 28 1 25" />
         <path d="M14 28 23.6 12 31 25Q32 28 28 28Z" fill="#a28df9" />
       </svg>
-      {e?.brand || "Accord"}
+      <span>{e?.brand || "Negotiate!"}</span>
     </div>
   );
 }
@@ -190,8 +243,58 @@ function Icon({ icon: I, title, ...props }) {
     </button>
   );
 }
+// A fault in one screen or dialog must not blank the whole app.
+class Boundary extends React.Component {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="empty" role="alert">
+        <b>Something went wrong here</b>
+        <p>
+          Anything you saved is safe. Reload the page to carry on. If it happens
+          again, note what you were doing and tell your organiser.
+        </p>
+        <Btn primary onClick={() => location.reload()}>
+          Reload page
+        </Btn>
+      </div>
+    );
+  }
+}
 function Empty({ children }) {
   return <div className="empty">{children}</div>;
+}
+// What the server refused, and the field it names, for the form being sent.
+const Problem = React.createContext(null);
+let refused = null;
+let submitting = false;
+const problemFields = [
+  [/partner/i, "partner"],
+  [/already registered|already uses|email/i, "email"],
+  [/university/i, "uni"],
+  [/time zone/i, "zone"],
+  [/brand colour/i, "accent"],
+  [/unique room/i, "name"],
+  [/capacity/i, "capacity"],
+  [/duration/i, "minutes"],
+  [/unique round/i, "round"],
+  [/room occupied|room too small/i, "room"],
+  [/start date/i, "start"],
+];
+// The message for a group of tick boxes, named by the first of them.
+function ProblemWith({ name }) {
+  const problem = React.useContext(Problem);
+  return (
+    problem?.name === name && (
+      <p className="problem" role="alert">
+        {problem.text}
+      </p>
+    )
+  );
 }
 function Field({
   label,
@@ -202,10 +305,24 @@ function Field({
   required = true,
   ...props
 }) {
-  const attr = { name, required, defaultValue: value ?? "", ...props };
+  const problem = React.useContext(Problem);
+  const wrong = problem?.name === name && problem;
+  const attr = {
+    name,
+    required,
+    defaultValue: value ?? "",
+    ...props,
+    ...(wrong && { "aria-invalid": true }),
+  };
   return (
     <label>
       {label}
+      {!required && type !== "checkbox" && " (optional)"}
+      {wrong && (
+        <span className="problem" role="alert">
+          {wrong.text}
+        </span>
+      )}
       {options ? (
         <select {...attr}>
           {(Array.isArray(options)
@@ -235,9 +352,36 @@ function Field({
     </label>
   );
 }
-function Form({ children, onSave, submit = "Save", cancel = true }) {
+// Set `draft` when the caller keeps unsent values itself, so leaving is safe.
+function Form({
+  children,
+  onSave,
+  submit = "Save",
+  cancel = true,
+  draft = false,
+  note,
+  onInput,
+  ...props
+}) {
+  const [problem, setProblem] = useState(null);
+  const form = useRef();
+  useEffect(() => {
+    if (problem?.name) form.current.elements[problem.name].focus();
+  }, [problem]);
   return (
     <form
+      ref={form}
+      data-draft={draft || undefined}
+      {...props}
+      onInput={(ev) => {
+        if (
+          !problem?.name ||
+          ev.target.name === problem.name ||
+          ev.target.closest("fieldset")?.elements[problem.name]
+        )
+          setProblem(null);
+        onInput?.(ev);
+      }}
       onSubmit={async (ev) => {
         ev.preventDefault();
         const f = ev.currentTarget;
@@ -247,16 +391,39 @@ function Form({ children, onSave, submit = "Save", cancel = true }) {
           if (i.type === "checkbox") d[i.name] = i.checked;
           if (i.type === "number") d[i.name] = i.valueAsNumber;
         }
+        refused = null;
+        let field;
+        submitting = true;
         try {
           await onSave(d);
         } catch (err) {
-          toast(err.message);
+          refused = err.message;
+          field = err.field;
+        } finally {
+          submitting = false;
         }
+        if (!refused || !f.isConnected) return;
+        const name =
+          field ||
+          problemFields.find(
+            ([words, key]) => words.test(refused) && f.elements[key]?.focus,
+          )?.[1];
+        setProblem({ text: refused, name });
       }}
     >
-      {children}
+      <Problem value={problem}>{children}</Problem>
+      {problem && !problem.name && (
+        <p className="problem" role="alert">
+          {problem.text}
+        </p>
+      )}
       <footer>
-        {cancel && <Btn onClick={close}>Cancel</Btn>}
+        {note && <small role="status">{note}</small>}
+        {cancel && (
+          <Btn onClick={() => dismiss()}>
+            {cancel === true ? "Cancel" : cancel}
+          </Btn>
+        )}
         <Btn type="submit" primary>
           {submit}
         </Btn>
@@ -264,37 +431,78 @@ function Form({ children, onSave, submit = "Save", cancel = true }) {
     </form>
   );
 }
-function table(cols, rows) {
+// Keyboard users can reach the area only when there is something to scroll.
+function Scroll({ label, children }) {
+  const ref = useRef();
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    const watch = new ResizeObserver(() =>
+      setWide(el.scrollWidth > el.clientWidth),
+    );
+    watch.observe(el);
+    watch.observe(el.firstElementChild);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className="scroll"
+      {...(wide && { tabIndex: 0, role: "region", "aria-label": label })}
+    >
+      {children}
+    </div>
+  );
+}
+// On a phone each row becomes a card (see `.cards` in style.css). `phone` says
+// how a column appears there: "wide" takes a full line, "fill" shares a line,
+// "plain" needs no label, "end" holds actions. Other columns show their label.
+// Explicit roles keep the table meaning when CSS changes the display type.
+function table(cols, rows, phone = {}, empty = "No entries yet") {
+  const kind = (i) =>
+    phone[i] ||
+    (i === 0 ? "wide" : ["", "Actions"].includes(cols[i]) ? "end" : "label");
   return rows.length ? (
-    <div className="scroll">
-      <table>
-        <thead>
-          <tr>
-            {cols.map((x) => (
-              <th key={x}>{x}</th>
+    <Scroll label={cols.find(Boolean) + " table"}>
+      <table className="cards" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            {cols.map((x, i) => (
+              <th key={i} role="columnheader">
+                {x}
+              </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {rows.map((r, i) => (
-            <tr key={i}>
+            <tr key={i} role="row">
               {r.map((v, j) => (
-                <td key={j}>{v}</td>
+                <td
+                  key={j}
+                  role="cell"
+                  className={"on-phone-" + kind(j)}
+                  data-label={cols[j]}
+                >
+                  {v}
+                </td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
+    </Scroll>
   ) : (
-    <Empty>No entries yet</Empty>
+    <Empty>{empty}</Empty>
   );
 }
 function Page({ title, actions, children }) {
+  // A personal page already has the competition's name as its main heading.
+  const Title = admin() || e.role === "Helper" ? "h1" : "h2";
   return (
     <>
       <div className="section">
-        <h1>{title}</h1>
+        <Title>{title}</Title>
         <div className="actions">{actions}</div>
       </div>
       {children}
@@ -312,18 +520,108 @@ function Card({ title, actions, children, cls = "" }) {
     </section>
   );
 }
+function Modal({ title, wide, status, children }) {
+  const ref = useRef();
+  // The last field changed, and what to do if the user discards the change.
+  const edited = useRef(null);
+  const [leaving, setLeaving] = useState(null);
+  dismiss = (next = close) =>
+    edited.current ? setLeaving(() => next) : next();
+  // A layout effect closes the dialog before React removes it, which lets the
+  // browser return focus to the control that opened it.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    // `close` changes on every render, so remove the same function we add.
+    const closed = close;
+    el.showModal();
+    (el.querySelector("[data-focus]") || el.querySelector("h2")).focus();
+    el.addEventListener("close", closed);
+    // Back or reload can leave the site, where the dialog cannot ask first.
+    window.onbeforeunload = (ev) => {
+      if (edited.current) ev.preventDefault();
+    };
+    return () => {
+      window.onbeforeunload = null;
+      el.removeEventListener("close", closed);
+      el.close();
+    };
+  }, []);
+  const drawer =
+    /Edit team|Edit competitor|Edit judge|Edit task|Edit match|Move or edit/.test(
+      title,
+    );
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="modal-title"
+      className={"modal" + (wide ? " wide" : "") + (drawer ? " drawer" : "")}
+      onCancel={(ev) => {
+        if (ev.target !== ev.currentTarget) return;
+        ev.preventDefault();
+        dismiss();
+      }}
+      onInput={(ev) => {
+        if (ev.target.form && !ev.target.form.dataset.draft) {
+          edited.current = ev.target;
+          setLeaving(null);
+        }
+      }}
+      onMouseDown={(ev) => {
+        const box = ev.currentTarget.getBoundingClientRect();
+        if (
+          ev.target === ev.currentTarget &&
+          (ev.clientX < box.left ||
+            ev.clientX > box.right ||
+            ev.clientY < box.top ||
+            ev.clientY > box.bottom)
+        )
+          dismiss();
+      }}
+    >
+      <div className="cardhead">
+        <h2 id="modal-title" tabIndex={-1}>
+          {title}
+        </h2>
+        <Icon title="Close" icon={X} onClick={() => dismiss()} />
+      </div>
+      <div className="content">{children}</div>
+      {leaving && (
+        <div className="leaving" role="alert">
+          <b>Discard your changes?</b>
+          <Btn
+            autoFocus
+            onClick={() => {
+              // The field may be gone, so fall back to the window's first one.
+              (edited.current.isConnected
+                ? edited.current
+                : ref.current.querySelector("input, select, textarea")
+              )?.focus();
+              setLeaving(null);
+            }}
+          >
+            Keep editing
+          </Btn>
+          <Btn onClick={() => leaving()}>Discard</Btn>
+        </div>
+      )}
+      {status}
+    </dialog>
+  );
+}
 function badge(label, color = "purple") {
   return <span className={"tag " + color}>{label}</span>;
 }
-function confirmAction(title, text, data) {
+// The button repeats the action, so nobody has to guess what "Confirm" does.
+function confirmAction(title, text, data, submit, done) {
   show(
     title,
-    <Form onSave={() => run(data)} submit="Confirm">
+    <Form onSave={() => run(data, done)} submit={submit}>
       <p>{text}</p>
     </Form>,
   );
 }
 function selectEvent(id) {
+  window.onbeforeunload = null;
   localStorage.event = id;
   location.assign("/?workspace=1");
 }
@@ -343,7 +641,7 @@ function switcher() {
         onClick={() =>
           openForm("New competition", "create", [
             ["name", "Competition name"],
-            ["start", "New start date (optional)", "date", true],
+            ["start", "New start date", "date", true],
             ["clone", "Copy rounds, rubric and templates", "checkbox"],
           ])
         }
@@ -380,7 +678,8 @@ function SearchBox() {
       <input
         placeholder="Find a page, person, task or round"
         value={q}
-        autoFocus
+        data-focus
+        aria-label="Search workspace"
         onChange={(ev) => set(ev.target.value)}
       />
       {rows
@@ -487,18 +786,31 @@ function App() {
     localStorage.theme = theme;
   }, [theme]);
   const [data, setData] = useState(),
-    [page, setPage] = useState(
-      location.search.includes("billing=") ? "Billing" : "Overview",
-    ),
+    [page, setPage] = useState(currentPage),
     [modal, setModal] = useState(),
     [note, setNote] = useState(""),
     [busy, setBusy] = useState(false),
     [fold, setFold] = useState(false),
-    [err, setErr] = useState("");
+    [err, setErr] = useState(""),
+    [offline, setOffline] = useState("");
+  const loaded = useRef(),
+    // Why opening failed: "passing" if trying again may work, or "expired".
+    fault = useRef("");
+  const passes = (err) => !err.status || err.status >= 500;
   e = data;
   close = () => setModal(null);
-  show = (title, body, wide = false) => setModal({ title, body, wide });
+  show = (title, body, wide = false) => {
+    const next = () => setModal({ title, body, wide });
+    if (modal) dismiss(next);
+    else next();
+  };
   go = (x) => {
+    if (x !== page && unsaved) {
+      if (innerWidth < 900) setFold(false);
+      return leaveSafely(() => go(x));
+    }
+    if (x !== page) history.pushState(null, "", pageUrl(x));
+    address = location.href;
     setPage(x);
     close();
     if (innerWidth < 900) setFold(false);
@@ -511,29 +823,62 @@ function App() {
   };
   reload = async () => {
     const result = await request();
-    document.documentElement.style.setProperty(
-      "--purple",
-      result.accent || "#6b4be5",
-    );
-    document.title = (result.brand || "Accord") + " · " + result.name;
+    for (const [name, value] of Object.entries(accentShades(result.accent)))
+      document.documentElement.style.setProperty(name, value);
     const seen = localStorage.getItem(
       "notifications." + result.id + "." + result.who,
     );
     setReadAlerts(seen ? seen.split(",").map(Number) : []);
     setData(result);
+    loaded.current = new Date();
+    setOffline("");
   };
-  run = async (d) => {
+  // Quietly fetch the latest details, and say so if they stop arriving.
+  const refresh = () =>
+    reload().catch((err) =>
+      setOffline(passes(err) ? "No connection." : err.message),
+    );
+  const openWorkspace = () => {
+    setErr("");
+    return reload()
+      .then(() => {
+        if (location.search === "?billing=success" && !location.hash) {
+          history.replaceState(null, "", pageUrl("Billing"));
+          address = location.href;
+          run({ op: "refreshBilling" });
+        }
+      })
+      .catch((err) => {
+        fault.current = passes(err)
+          ? "passing"
+          : err.status === 403
+            ? "expired"
+            : "";
+        setErr(err.message);
+      });
+  };
+  run = async (d, done) => {
     if (busy) return;
     setBusy(true);
     try {
       const r = await request(d);
       if (r.event) return selectEvent(r.event);
+      if (d.op === "withdraw" && !admin()) {
+        // The private link stops working at once, so there is nothing to reload.
+        close();
+        setData(null);
+        fault.current = "";
+        setErr(done);
+        return true;
+      }
       await reload();
       close();
-      toast(r.message);
+      toast(done || r.message);
       return true;
     } catch (err) {
-      toast(err.message);
+      // A form keeps the message beside its fields. Elsewhere it is brief.
+      refused = err.message;
+      if (!submitting) toast(err.message);
       return false;
     } finally {
       setBusy(false);
@@ -577,24 +922,70 @@ function App() {
       if (ev.persisted) location.reload();
     };
     window.addEventListener("pageshow", onPage);
-    reload()
-      .then(() => {
-        if (location.search === "?billing=success" && !location.hash) {
-          history.replaceState(null, "", "/");
-          run({ op: "refreshBilling" });
-        }
-      })
-      .catch((err) => setErr(err.message));
+    openWorkspace();
     window.onhashchange = () => location.reload();
     function keys(ev) {
-      if (ev.key === "Escape") close();
+      const open = document.querySelector("dialog.modal[open]");
+      if (ev.key === "Escape" && open) {
+        // Chromium skips the cancel event on a repeated Escape.
+        ev.preventDefault();
+        dismiss();
+      }
       if ((ev.ctrlKey || ev.metaKey) && ev.key === "k" && e && admin()) {
         ev.preventDefault();
+        if (open) return;
         show("Search", <SearchBox />);
       }
     }
+    function onBack() {
+      if (innerWidth < 900) setFold(false);
+      if (document.querySelector("dialog.modal[open]")) {
+        // Back closes an open dialog first, as people expect on a phone.
+        history.pushState(null, "", address);
+        dismiss();
+        return;
+      }
+      if (unsaved) {
+        // Stay here until the person decides, then go back for real.
+        history.pushState(null, "", address);
+        return leaveSafely(() => {
+          close();
+          history.back();
+        });
+      }
+      address = location.href;
+      setPage(currentPage());
+    }
+    function onLeave(ev) {
+      if (unsaved) ev.preventDefault();
+    }
     window.addEventListener("keydown", keys);
+    window.addEventListener("popstate", onBack);
+    window.addEventListener("beforeunload", onLeave);
+    // Before the workspace has opened, the opening screen says what is wrong.
+    const onOffline = () => loaded.current && setOffline("No connection.");
+    const onOnline = () => {
+      // New details could replace a form that is being filled in, for example
+      // when registration has just closed. Sending it will say so instead.
+      if (loaded.current && unsaved) setOffline("");
+      else if (loaded.current) refresh();
+      else if (fault.current === "passing") openWorkspace();
+    };
+    // Someone coming back to this tab should see today's matches.
+    const onReturn = () =>
+      document.visibilityState === "visible" &&
+      loaded.current &&
+      !unsaved &&
+      refresh();
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
     return () => {
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("beforeunload", onLeave);
+      window.removeEventListener("popstate", onBack);
       window.removeEventListener("keydown", keys);
       window.removeEventListener("pageshow", onPage);
     };
@@ -607,35 +998,82 @@ function App() {
       !["Live control", "Scoring", "Activity"].includes(page)
     )
       return;
-    const t = setInterval(() => reload().catch(() => {}), 15000);
+    const t = setInterval(refresh, 15000);
     return () => clearInterval(t);
   }, [page, modal, busy, data]);
+  const staff = data && (admin() || e.role === "Helper");
+  const screen = canOpen(page) ? page : "Overview";
+  const shown = useRef();
+  useEffect(() => {
+    if (!data) return;
+    document.title = [
+      new URLSearchParams(location.search).has("meeting")
+        ? "Meeting"
+        : staff && screen,
+      e.name,
+      e.brand || "Negotiate!",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    // Tell screen readers about a new screen by moving focus to its heading.
+    if (staff && shown.current && shown.current !== screen) {
+      const heading = document.querySelector("main h1");
+      heading?.setAttribute("tabindex", "-1");
+      heading?.focus({ preventScroll: true });
+    }
+    shown.current = screen;
+  }, [data, screen]);
   if (isMarket) return <Marketplace request={request} Brand={Brand} />;
   if (!data)
     return (
       <div className="loading">
         <Brand />
-        {err || "Opening workspace…"}
-        {err && !location.hash && !params.has("workspace") && (
-          <Form
-            submit="Sign in"
-            cancel={false}
-            onSave={async (d) => {
-              try {
-                selectEvent((await request(d, "/api/login")).event);
-              } catch (error) {
-                setErr(error.message);
-              }
-            }}
-          >
-            <Field
-              label="Workspace owner key"
-              name="password"
-              type="password"
-            />
-          </Form>
+        {err ? (
+          <p role="alert">
+            {err}
+            {fault.current === "expired" &&
+              location.hash &&
+              " Ask the organiser to send you a new one."}
+          </p>
+        ) : (
+          <p role="status">Opening workspace…</p>
         )}
-        {err && (
+        {err && fault.current === "passing" && (
+          <Btn primary onClick={openWorkspace}>
+            Try again
+          </Btn>
+        )}
+        {err &&
+          fault.current !== "passing" &&
+          !location.hash &&
+          !params.has("workspace") && (
+            <Form
+              submit="Sign in"
+              cancel={false}
+              onSave={async (d) => {
+                try {
+                  selectEvent((await request(d, "/api/login")).event);
+                } catch (error) {
+                  setErr(error.message);
+                }
+              }}
+            >
+              <Field
+                label="Workspace owner key"
+                name="password"
+                type="password"
+              />
+            </Form>
+          )}
+        {err &&
+          fault.current !== "passing" &&
+          !location.hash &&
+          params.has("workspace") && (
+            <Btn primary onClick={() => location.assign("/?auth=signin")}>
+              Sign in
+            </Btn>
+          )}
+        {err && fault.current !== "passing" && (
           <Btn
             onClick={() => {
               localStorage.removeItem("event");
@@ -650,8 +1088,18 @@ function App() {
   const meetingId = new URLSearchParams(location.search).get("meeting");
   if (meetingId) {
     const match = e.matches?.find((m) => m.id === meetingId);
-    const leave = () =>
-      location.replace(location.hash ? "/" + location.hash : "/?workspace=1");
+    const leave = () => {
+      // Go back when this tab opened the lobby, so history gains no duplicate.
+      const joined = sessionStorage.joined === meetingId;
+      sessionStorage.removeItem("joined");
+      if (joined && history.length > 1) return history.back();
+      const from = new URLSearchParams(location.search).get("page");
+      const query = new URLSearchParams({
+        ...(!location.hash && { workspace: "1" }),
+        ...(from && { page: from }),
+      }).toString();
+      location.replace("/" + (query && "?" + query) + location.hash);
+    };
     if (
       !match ||
       !["Judge", "Competitor", "Organiser"].includes(e.role) ||
@@ -685,9 +1133,9 @@ function App() {
   }
   const screens = {
     Overview: Overview,
-    Registration: () => <People />,
+    Registration: People,
     Teams: Teams,
-    Judges: () => <People judges />,
+    Judges: JudgePeople,
     "Draw & schedule": Draw,
     Briefs: Briefs,
     "Live control": Live,
@@ -701,8 +1149,7 @@ function App() {
     Activity: History,
     Settings: Config,
   };
-  const Screen = screens[page];
-  const staff = admin() || e.role === "Helper";
+  const Screen = screens[screen];
   const alerts = staff
     ? [
         ...(e.warnings || []).map((w) => [w.text, w.page]),
@@ -732,6 +1179,35 @@ function App() {
           : []),
       ]
     : [];
+  // An open dialog makes the rest of the page inert, so show status inside it.
+  const status = (
+    <>
+      {busy && <div className="busy">Saving…</div>}
+      {note && (
+        <div className="toast" role="status">
+          {note}
+        </div>
+      )}
+    </>
+  );
+  const connection = (
+    <div role="status" className={offline ? "offline" : ""}>
+      {offline && (
+        <>
+          <span>
+            {offline} These details are from{" "}
+            {loaded.current.toLocaleTimeString("en-GB", {
+              timeZone: e.zone,
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+            .
+          </span>
+          <Btn onClick={refresh}>Try again</Btn>
+        </>
+      )}
+    </div>
+  );
   return (
     <>
       {staff ? (
@@ -740,7 +1216,7 @@ function App() {
             <a
               href="/"
               style={{ color: "inherit" }}
-              aria-label="Explore competitions"
+              aria-label={(e.brand || "Negotiate!") + " · Explore competitions"}
             >
               <Brand />
             </a>
@@ -757,21 +1233,29 @@ function App() {
             </button>
             <nav>
               {Object.entries(nav).map(([name, I], i) =>
-                !admin() && ![0, 1, 2, 3, 4, 6].includes(i) ? null : (
+                !canOpen(name) ? null : (
                   <React.Fragment key={name}>
                     {[0, 6].includes(i) && (
                       <h4>{i ? "Operations" : "Competition"}</h4>
                     )}
-                    <button
-                      className={page === name ? "active" : ""}
-                      onClick={() => go(name)}
+                    <a
+                      className={screen === name ? "active" : ""}
+                      aria-current={screen === name ? "page" : undefined}
+                      href={pageUrl(name)}
+                      // Leave Ctrl, Cmd, Shift and middle clicks to the
+                      // browser, which opens the screen in a new tab.
+                      onClick={(ev) => {
+                        if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+                        ev.preventDefault();
+                        go(name);
+                      }}
                     >
                       <I />
                       {name}
                       {name === "Communications" && e.drafts?.length > 0 && (
                         <small>{e.drafts.length}</small>
                       )}
-                    </button>
+                    </a>
                   </React.Fragment>
                 ),
               )}
@@ -807,7 +1291,7 @@ function App() {
               <span className="divider" />
               <span className="crumb">Workspace</span>
               <ChevronRight size={15} className="crumb" />
-              <b>{page}</b>
+              <b>{screen}</b>
               <div className="spacer" />
               {admin() && (
                 <button
@@ -815,16 +1299,22 @@ function App() {
                   onClick={() => show("Search", <SearchBox />)}
                 >
                   <Search size={16} />
-                  Search<kbd>⌘ K</kbd>
+                  Search
+                  <kbd>
+                    {/Mac|iP/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}
+                  </kbd>
                 </button>
               )}
               {(e.account || e.managed) && !e.who && (
                 <Btn
-                  onClick={async () => {
-                    await request({}, "/api/logout");
-                    localStorage.removeItem("event");
-                    location.replace("/");
-                  }}
+                  onClick={() =>
+                    leaveSafely(async () => {
+                      await request({}, "/api/logout");
+                      localStorage.removeItem("event");
+                      sessionStorage.clear();
+                      location.replace("/");
+                    })
+                  }
                 >
                   Sign out
                 </Btn>
@@ -867,18 +1357,22 @@ function App() {
                 Create
               </Btn>
             </header>
+            {connection}
             <main>
-              <Screen />
+              <Boundary key={screen}>
+                <Screen />
+              </Boundary>
             </main>
           </div>
         </div>
       ) : (
         <div className="portal">
+          {connection}
           <div className="section">
             <a
               href="/"
               style={{ color: "inherit" }}
-              aria-label="Explore competitions"
+              aria-label={(e.brand || "Negotiate!") + " · Explore competitions"}
             >
               <Brand />
             </a>
@@ -898,6 +1392,7 @@ function App() {
             </small>
           </div>
           <p>
+            {e.me && <b>{e.me.name} · </b>}
             {e.org} · {e.role}
           </p>
           {e.role === "Registration" && (
@@ -905,43 +1400,17 @@ function App() {
               {date(e.start)} – {date(e.end)} · {e.format} · {e.mode} · {e.zone}
             </p>
           )}
-          <Portal />
+          <Boundary>
+            <Portal />
+          </Boundary>
         </div>
       )}
-      {modal && (
-        <div
-          className="overlay"
-          onMouseDown={(ev) => {
-            if (ev.target === ev.currentTarget) close();
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className={
-              "modal " +
-              (modal.wide ? "wide" : "") +
-              (/Edit team|Edit competitor|Edit judge|Edit task|Edit match|Move or edit/.test(
-                modal.title,
-              )
-                ? " drawer"
-                : "")
-            }
-            key={modal.title}
-          >
-            <div className="cardhead">
-              <h2>{modal.title}</h2>
-              <Icon title="Close" icon={X} onClick={close} />
-            </div>
-            <div className="content">{modal.body}</div>
-          </div>
-        </div>
-      )}
-      {busy && <div className="busy">Saving…</div>}
-      {note && (
-        <div className="toast" role="status">
-          {note}
-        </div>
+      {modal ? (
+        <Modal key={modal.title} {...modal} status={status}>
+          <Boundary>{modal.body}</Boundary>
+        </Modal>
+      ) : (
+        status
       )}
     </>
   );
@@ -1004,7 +1473,7 @@ function task(t = {}) {
       onSave={(d) => run({ op: "task", id: t.id, ...d })}
       submit={t.id ? "Save changes" : "Add task"}
     >
-      <Field name="title" label="Task name" value={t.title} autoFocus />
+      <Field name="title" label="Task name" value={t.title} data-focus />
       <Field name="owner" label="Assignee" value={t.owner || "SJ"} />
       <div className="two">
         <Field
@@ -1036,8 +1505,8 @@ function listingDialog() {
     e.listed ? "Manage listing" : "List competition",
     <>
       <p>
-        These details will be visible to anyone visiting Accord. Only include
-        public information.
+        These details will be visible to anyone visiting Negotiate!. Only
+        include public information.
       </p>
       <h3>{e.name}</h3>
       <p>
@@ -1074,6 +1543,7 @@ function listingDialog() {
                 "Remove public listing?",
                 "This hides the directory entry. Direct registration links follow the registration setting.",
                 { op: "listing", listed: false },
+                "Remove listing",
               )
             }
           >
@@ -1095,7 +1565,7 @@ function Launch() {
           {expired
             ? "Competition ended"
             : e.listed
-              ? "Listed on Accord"
+              ? "Listed on Negotiate!"
               : "Private competition"}
         </b>
         <small>
@@ -1302,8 +1772,16 @@ function Overview() {
 }
 function Availability({ value = [] }) {
   return (
-    <fieldset>
+    // Enter on a tick box would send the form, so let it tick the box instead.
+    <fieldset
+      onKeyDown={(ev) => {
+        if (ev.key !== "Enter" || ev.target.type !== "checkbox") return;
+        ev.preventDefault();
+        ev.target.click();
+      }}
+    >
       <legend>Availability · {e.zone}</legend>
+      <ProblemWith name={"s" + e.slots[0]?.id} />
       {e.slots.map((s) => (
         <label key={s.id} className="check">
           <input
@@ -1356,29 +1834,88 @@ function Challenge({ sitekey }) {
   );
 }
 
+// The server matches people by email or student ID and replaces what it finds.
+// Stop here if that would overwrite someone else or leave a second entry.
+async function checkIdentity(p, d, judges) {
+  const same = (a, b) =>
+    !!a?.trim() && a.trim().toLowerCase() === (b || "").trim().toLowerCase();
+  const refuse = (field, text) => {
+    throw Object.assign(new Error(text), { field });
+  };
+  if (!d.name.trim()) refuse("name", "Enter a name.");
+  // Only organisers can see addresses. The server checks the public form.
+  if (!admin()) return;
+  // Someone may have registered since this page loaded, so ask again.
+  const now = await request();
+  const others = (judges ? now.judges : now.people).filter(
+    (x) => x.id !== p.id,
+  );
+  const email = others.find((x) => same(d.email, x.email));
+  if (email)
+    refuse(
+      "email",
+      `${email.name} already uses this email address. Edit that entry instead, or enter a different address.`,
+    );
+  const student = !judges && others.find((x) => same(d.student, x.student));
+  if (student)
+    refuse(
+      "student",
+      `${student.name} already has this student ID. Edit that entry instead, or enter a different ID.`,
+    );
+  if (!p.id || same(d.email, p.email)) return;
+  if (judges)
+    refuse(
+      "email",
+      `A judge’s email address cannot be changed yet. Keep ${p.email} to save your other changes.`,
+    );
+  if (now.matches.some((m) => m.teams.includes(p.team)))
+    refuse(
+      "email",
+      `${p.name} already has a match, so this address cannot be changed. Keep ${p.email} to save your other changes.`,
+    );
+  if (p.student?.trim() && !same(d.student, p.student))
+    refuse(
+      "email",
+      "Change the student ID and the email address one at a time. Save one, then the other.",
+    );
+  if (!p.student?.trim())
+    refuse(
+      "email",
+      `To change this address, first save a student ID for ${p.name} with the old address, ${p.email}. Then change the address.`,
+    );
+}
 function Registration({ p = {}, judges = false }) {
   const [mode, set] = useState(p.mode || (e.size === 1 ? "Solo" : "Pair me")),
-    [done, finish] = useState(false);
-  if (done)
-    return (
-      <p>
-        Registration received. Contact {e.org} for your personal access link.
-      </p>
-    );
+    [done, finish] = useState(null),
+    asked = useRef(false);
+  const open = e.role === "Registration";
+  if (done && open) return <Registered {...done} />;
   return (
     <Form
       submit={p.id ? "Save changes" : judges ? "Add judge" : "Register"}
-      cancel={e.role !== "Registration"}
+      cancel={!open}
+      // Warn before a reload loses the form. These details can be sensitive,
+      // so they are not kept in the browser.
+      onInput={() => (unsaved ||= open)}
       onSave={async (d) => {
-        if (
-          await run({
-            op: judges ? "judge" : "register",
-            ...d,
-            mode,
-            slots: selected(d),
-          })
-        )
-          finish(true);
+        await checkIdentity(p, d, judges);
+        const slots = selected(d);
+        if (open && e.slots.length && !slots.length && !asked.current) {
+          asked.current = true;
+          throw Object.assign(
+            new Error(
+              "You have not ticked any times, so you cannot be given a match. Tick the times you can play, or choose Register again to add them later.",
+            ),
+            { field: "s" + e.slots[0].id },
+          );
+        }
+        const saved = await run(
+          { op: judges ? "judge" : "register", ...d, mode, slots },
+          open && "Registration received",
+        );
+        if (!saved) return;
+        if (open) unsaved = false;
+        finish({ ...d, mode, slots });
       }}
     >
       <div className="two">
@@ -1429,7 +1966,7 @@ function Registration({ p = {}, judges = false }) {
       {judges ? (
         <>
           <Field
-            label="Former teammate emails (space separated)"
+            label="Former teammates’ emails, separated by spaces"
             name="conflicts"
             required={false}
             value={p.conflicts}
@@ -1476,6 +2013,13 @@ function Registration({ p = {}, judges = false }) {
           />
         </>
       )}
+      {e.role === "Helper" && (
+        <p>
+          Check with an organiser that this person has not registered already. A
+          second entry with the same email address or student ID replaces the
+          first.
+        </p>
+      )}
       {e.challenge && <Challenge sitekey={e.challenge} />}
       <small>
         {e.org} uses these details to administer the competition and share match
@@ -1484,6 +2028,50 @@ function Registration({ p = {}, judges = false }) {
         the event. Contact the organiser for access, corrections or deletion.
       </small>
     </Form>
+  );
+}
+function Registered({ name, email, mode, partner, slots }) {
+  const title = useRef();
+  useEffect(() => title.current.focus(), []);
+  return (
+    <section className="registered">
+      <h2 ref={title} tabIndex={-1}>
+        You are registered, {name.trim().split(" ")[0]}
+      </h2>
+      <h3>What happens next</h3>
+      <ol>
+        {mode === "Team" && (
+          <li>
+            If {partner} has not registered yet, ask them to. They need to enter{" "}
+            {email} as their partner’s email address.
+          </li>
+        )}
+        <li>
+          {e.org} will send your personal link to {email}. The link shows your
+          matches, briefs and results.
+        </li>
+        <li>
+          {slots.length
+            ? "Use that link if the times you can play change."
+            : e.slots.length
+              ? "Use that link to add the times you can play. You cannot be given a match until you do."
+              : "The match times are not set yet. Use that link later to say when you can play."}
+        </li>
+      </ol>
+      {!!slots.length && (
+        <>
+          <h3>Times you can play · {e.zone}</h3>
+          <ul>
+            {slots.map((id) => (
+              <li key={id}>
+                {slot(id).round} · {when(slot(id))}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p>If the link does not arrive, contact {e.org}.</p>
+    </section>
   );
 }
 function person(p, judges = false) {
@@ -1620,11 +2208,18 @@ function People({ judges = false }) {
     >
       <div className="toolbar">
         <input
+          type="search"
+          aria-label="Search by name, institution or email"
           placeholder="Search by name, institution or email"
           value={q}
           onChange={(ev) => set(ev.target.value)}
         />
-        <small>{rows.length} records</small>
+        <small role="status">
+          {q
+            ? rows.length + " of " + (judges ? e.judges : e.people).length
+            : rows.length}{" "}
+          {judges ? "judges" : "competitors"}
+        </small>
       </div>
       {table(
         [
@@ -1682,15 +2277,47 @@ function People({ judges = false }) {
             </div>
           ),
         ]),
+        { 1: "plain", 2: "plain", 3: "plain" },
+        q ? (
+          <>
+            <p>
+              No {judges ? "judge" : "competitor"} matches “{q}”.
+            </p>
+            <Btn onClick={() => set("")}>Clear search</Btn>
+          </>
+        ) : judges ? (
+          "No judges yet. Add the first one above."
+        ) : (
+          "No competitors yet. Share the registration link or add someone above."
+        ),
       )}
     </Page>
   );
 }
+// A named component keeps its search text when the app shows a message.
+function JudgePeople() {
+  return <People judges />;
+}
 function withdraw(p) {
+  if (admin())
+    return confirmAction(
+      "Withdraw " + p.name + "?",
+      "Their private link stops working and their details are removed. Pairings are updated, eligible cover is allocated where possible, and notices are drafted for you to review. This cannot be undone.",
+      { op: "withdraw", id: p.id },
+      "Withdraw " + p.name,
+    );
   confirmAction(
-    "Withdraw " + p.name + "?",
-    "The organiser will receive updated pairings and notice drafts. Eligible cover is allocated automatically when available.",
+    "Withdraw from " + e.name + "?",
+    "You will leave your team and any matches, and this private link will stop working straight away. You cannot undo this yourself. To take part again, contact " +
+      e.org +
+      ".",
     { op: "withdraw", id: p.id },
+    "Withdraw",
+    "You have withdrawn from " +
+      e.name +
+      ". This private link no longer works. To take part again, contact " +
+      e.org +
+      ".",
   );
 }
 function Teams() {
@@ -1781,6 +2408,8 @@ function Teams() {
             ),
           ];
         }),
+        { 1: "plain", 3: "plain" },
+        "No teams yet. Teams appear here as competitors register.",
       )}
     </Page>
   );
@@ -1801,21 +2430,30 @@ function newSlot(existing) {
     edit ? "Update slot" : "Add slot",
   );
 }
-function Join({ m }) {
+function Join({ m, primary = true }) {
   if (
     e.role === "Helper" ||
     (["Done", "Scored"].includes(m.status) && !m.meetingActive)
   )
     return null;
   return (
-    <a className="btn primary" href={"/?meeting=" + m.id + location.hash}>
+    <a
+      className={"btn" + (primary ? " primary" : "")}
+      onClick={() => (sessionStorage.joined = m.id)}
+      href={
+        "/?meeting=" +
+        m.id +
+        (admin() ? "&page=" + slug(currentPage()) : "") +
+        location.hash
+      }
+    >
       <Video size={16} />
       Join meeting
     </a>
   );
 }
 function Room({ room }) {
-  return room && !/^https?:/.test(room) ? room : "Accord video";
+  return room && !/^https?:/.test(room) ? room : "Negotiate! video";
 }
 function MatchList({ matches, direct = false }) {
   return (
@@ -1869,19 +2507,51 @@ function MatchList({ matches, direct = false }) {
     </>
   );
 }
-function Move({ m, pools }) {
-  const [sid, set] = useState(m.slot);
+// The server lists only times with enough free judges. Keep the current time in
+// the form even when it is not one of them, because that is what needs fixing.
+async function editMatch(m, to = m.slot) {
+  const free = await request({ op: "options", id: m.id });
+  const pools = Object.fromEntries(
+    e.slots
+      .filter((s) => free[s.id] || s.id === m.slot)
+      .map((s) => [s.id, free[s.id] || []]),
+  );
+  show("Edit match", <Move m={m} to={to} pools={pools} />);
+}
+// Moving a match must not replace its judges unless the organiser agrees.
+async function moveMatch(id, to) {
+  const m = by(e.matches, id);
+  if (!m || m.slot === to) return;
+  const pools = await request({ op: "options", id });
+  if (!m.judges.every((j) => pools[to]?.includes(j))) return editMatch(m, to);
+  run(
+    { op: "move", id, slot: to, judges: m.judges },
+    "Match moved." +
+      (m.room ? " Open it to choose a room for the new time." : ""),
+  );
+}
+function Move({ m, to, pools }) {
+  const [sid, set] = useState(to),
+    [chosen, choose] = useState(m.judges);
+  const judges = chosen.filter((j) => pools[sid].includes(j));
   return (
     <Form
-      onSave={(d) =>
-        run({
-          op: "move",
-          id: m.id,
-          room: d.room,
-          slot: sid,
-          judges: pools[sid].filter((j) => d["j" + j]),
-        })
-      }
+      onSave={(d) => {
+        if (pools[sid].length < e.panel)
+          throw new Error("Choose a time when enough judges are free.");
+        // With none chosen the server would pick judges without saying so.
+        if (judges.length !== e.panel)
+          throw Object.assign(
+            new Error(
+              `Choose ${e.panel === 1 ? "one judge" : e.panel + " judges"}. You have chosen ${judges.length || "none"}.`,
+            ),
+            { field: pools[sid].length ? "j" + pools[sid][0] : undefined },
+          );
+        return run(
+          { op: "move", id: m.id, room: d.room, slot: sid, judges },
+          "Match saved. Notices for the people affected are in Communications, ready to check.",
+        );
+      }}
       submit="Save & draft notices"
     >
       <Field
@@ -1894,13 +2564,36 @@ function Move({ m, pools }) {
         onChange={(ev) => set(ev.target.value)}
       />
       <fieldset key={sid}>
-        <legend>Choose {e.panel} eligible judge(s)</legend>
+        <legend>
+          {e.panel === 1 ? "Judge" : "Judges"} · {judges.length} of {e.panel}{" "}
+          chosen
+        </legend>
+        <ProblemWith name={"j" + pools[sid][0]} />
+        {pools[sid].length < e.panel ? (
+          <p>
+            Not enough judges are free at this time.{" "}
+            {Object.keys(pools).length > 1
+              ? "Choose another time above, or change a judge’s availability in Judges."
+              : "No other time in this round has enough either. Change a judge’s availability in Judges, or add a judge there."}
+          </p>
+        ) : (
+          m.judges
+            .filter((j) => !pools[sid].includes(j))
+            .map((j) => <p key={j}>{judge(j)} is not free at this time.</p>)
+        )}
         {pools[sid].map((j) => (
           <label className="check" key={j}>
             <input
               type="checkbox"
               name={"j" + j}
-              defaultChecked={sid === m.slot && m.judges.includes(j)}
+              checked={chosen.includes(j)}
+              onChange={(ev) =>
+                choose(
+                  ev.target.checked
+                    ? [...judges, j]
+                    : judges.filter((x) => x !== j),
+                )
+              }
             />
             {judge(j)}
           </label>
@@ -1913,7 +2606,7 @@ function Move({ m, pools }) {
       </datalist>
       <Field
         list="rooms"
-        label="Physical room (optional)"
+        label="Physical room"
         key={"r" + sid}
         name="room"
         value={sid === m.slot ? m.room : ""}
@@ -1944,23 +2637,17 @@ function matchInfo(m) {
       <div className="actions">
         <Join m={m} />
         {admin() && !Object.keys(m.sheets).length && (
-          <Btn
-            primary
-            onClick={async () =>
-              show(
-                "Move or edit match",
-                <Move
-                  m={m}
-                  pools={await request({ op: "options", id: m.id })}
-                />,
-              )
-            }
-          >
+          <Btn onClick={() => editMatch(m).catch((err) => toast(err.message))}>
             Edit match
           </Btn>
         )}
-        {!Object.keys(m.sheets || {}).length &&
-          ["Scheduled", "Live", "Done"]
+      </div>
+      <h4 id="match-status">Status · {m.status}</h4>
+      {Object.keys(m.sheets || {}).length ? (
+        <p>Scoring has started, so the status can no longer be changed here.</p>
+      ) : (
+        <div className="actions" role="group" aria-labelledby="match-status">
+          {["Scheduled", "Live", "Done"]
             .filter((s) => s !== m.status)
             .map((s) => (
               <Btn
@@ -1970,15 +2657,19 @@ function matchInfo(m) {
                 Mark {s.toLowerCase()}
               </Btn>
             ))}
-        <Btn onClick={() => download("/api/calendar/" + m.id, "match.ics")}>
-          Calendar
-        </Btn>
+        </div>
+      )}
+      <h4 id="match-more">Tell people</h4>
+      <div className="actions" role="group" aria-labelledby="match-more">
         {admin() && (
           <Btn onClick={() => run({ op: "notice", id: m.id })}>
             Draft notice
           </Btn>
         )}
         <Btn onClick={() => incident(m)}>Log incident</Btn>
+        <Btn onClick={() => download("/api/calendar/" + m.id, "match.ics")}>
+          Calendar file
+        </Btn>
       </div>
       {m.incidents.map((t, i) => (
         <p key={i}>{t}</p>
@@ -2060,6 +2751,8 @@ function Draw() {
                     {table(
                       ["Room", "Venue", "Capacity"],
                       e.rooms.map((r) => [r.name, r.venue, r.capacity]),
+                      { 1: "plain" },
+                      "No physical rooms yet. Add the first one below.",
                     )}
                     <Form
                       submit="Add room"
@@ -2113,20 +2806,28 @@ function Draw() {
       }
     >
       <div className="toolbar">
-        <select value={filter} onChange={(ev) => set(ev.target.value)}>
+        <select
+          aria-label="Round"
+          value={filter}
+          onChange={(ev) => set(ev.target.value)}
+        >
           <option value="">All rounds</option>
           {rounds().map((r) => (
             <option key={r}>{r}</option>
           ))}
         </select>
-        <small>{e.zone} · Drag a match to another eligible slot</small>
+        <small>
+          {e.zone} · Select a match to change it
+          <span className="mouse">, or drag it to another time</span>
+        </small>
         {admin() && filter && (
           <Btn
             onClick={() =>
               confirmAction(
                 "Clear draw?",
-                "All unscored matches and their drafts for this round will be removed.",
+                "Every match in this round and its email drafts will be removed. If any score has been submitted, nothing is cleared.",
                 { op: "clear", round: filter },
+                "Clear " + filter,
               )
             }
           >
@@ -2150,11 +2851,9 @@ function Draw() {
                 }}
                 onDrop={(ev) => {
                   ev.preventDefault();
-                  run({
-                    op: "move",
-                    id: ev.dataTransfer.getData("text/plain"),
-                    slot: s.id,
-                  });
+                  moveMatch(ev.dataTransfer.getData("text/plain"), s.id).catch(
+                    (err) => toast(err.message),
+                  );
                 }}
               >
                 <div className="section">
@@ -2171,10 +2870,13 @@ function Draw() {
                       icon={Trash2}
                       title="Remove slot"
                       onClick={() =>
-                        confirmAction("Remove slot?", when(s), {
-                          op: "deleteSlot",
-                          id: s.id,
-                        })
+                        confirmAction(
+                          "Remove slot?",
+                          when(s) +
+                            ". Anyone who chose this time loses it from their availability.",
+                          { op: "deleteSlot", id: s.id },
+                          "Remove slot",
+                        )
                       }
                     />
                   )}
@@ -2351,7 +3053,7 @@ function CalendarView() {
         </>
       }
     >
-      <div className="scroll">
+      <Scroll label="Month calendar">
         <div className="month">
           {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((k) => (
             <b key={k}>{k}</b>
@@ -2373,15 +3075,85 @@ function CalendarView() {
             );
           })}
         </div>
-      </div>
+      </Scroll>
     </Page>
   );
 }
 
+const roomCount = (n) => n + (n === 1 ? " connected room" : " connected rooms");
+// The announcement being sent. It outlives the dialog and the page, so neither
+// closing nor leaving them can send it twice.
+let job = { done: [] };
+function Announcement({ mine, reach, where, sent }) {
+  const [error, fail] = useState(""),
+    [, redraw] = useState(0),
+    open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    // Rooms come and go while this is open, so keep the count true.
+    const timer = setInterval(
+      () => (mine.finished ? close() : redraw((n) => n + 1)),
+      1000,
+    );
+    return () => {
+      open.current = false;
+      clearInterval(timer);
+    };
+  }, []);
+  const left = reach.current.filter((id) => !mine.done.includes(id));
+  async function send() {
+    if (mine.sending || mine.finished) return;
+    if (!left.length && !mine.done.length)
+      return fail("No rooms are connected now, so nothing was sent.");
+    mine.sending = true;
+    fail("");
+    try {
+      for (let i = 0; i < left.length; i += 40) {
+        const ids = left.slice(i, i + 40);
+        await request(
+          { ids, action: "broadcast", text: mine.text },
+          "/api/operations",
+        );
+        mine.done.push(...ids);
+      }
+      mine.finished = true;
+      job = { done: [] };
+      sent(mine.text);
+      if (open.current) close();
+      toast("Announcement sent to " + roomCount(mine.done.length));
+    } catch (err) {
+      const reason =
+        err.message +
+        (mine.done.length
+          ? ` It reached ${roomCount(mine.done.length)}. Send again to reach the rest.`
+          : " Nothing was sent.");
+      if (open.current) fail(reason);
+      else toast("Announcement: " + reason);
+    } finally {
+      mine.sending = false;
+    }
+  }
+  return (
+    <Form submit={mine.sending ? "Sending…" : "Send now"} onSave={send}>
+      <blockquote>{mine.text}</blockquote>
+      <small>
+        {where} · {roomCount(left.length)}
+        {mine.done.length ? " still to reach" : " at the moment"}. People who
+        join later will not see it.
+      </small>
+      {error && (
+        <p className="problem" role="alert">
+          {error}
+        </p>
+      )}
+    </Form>
+  );
+}
 function Live() {
   const [filter, set] = useState(""),
     [states, update] = useState({}),
     [text, write] = useState(""),
+    [checked, check] = useState(false),
     [error, fail] = useState("");
   const matches = e.matches.filter((m) => !filter || m.slot === filter);
   async function control(action, ids = matches.map((m) => m.id)) {
@@ -2394,13 +3166,60 @@ function Live() {
         update((x) => ({ ...x, ...snapshot }));
       }
       fail("");
-      if (action === "broadcast") {
-        write("");
-        toast("Announcement sent to connected rooms");
-      }
+      check(true);
     } catch (err) {
       fail(err.message);
     }
+  }
+  const occupied = (r) => !!r && (r.online || 0) + (r.waiting || 0) > 0;
+  // One list of rooms in trouble, so nobody has to scan every row for a badge.
+  // It keeps the order rooms arrived in, so buttons stay put as others join.
+  const arrived = useRef([]);
+  const reasons = Object.fromEntries(
+    matches
+      .map((m) => {
+        const r = states[m.id] || {};
+        return [
+          m.id,
+          r.help?.length
+            ? r.help.join(", ") + " asked for help"
+            : r.issues
+              ? "Connection issue"
+              : occupied(r) &&
+                  !r.judges &&
+                  !["Done", "Scored"].includes(m.status)
+                ? "Waiting for a judge"
+                : "",
+        ];
+      })
+      .filter((row) => row[1]),
+  );
+  arrived.current = [
+    ...arrived.current.filter((id) => reasons[id]),
+    ...Object.keys(reasons).filter((id) => !arrived.current.includes(id)),
+  ];
+  const trouble = arrived.current.map((id) => by(e.matches, id));
+  const roomName = (m) => m.room || "Room " + (e.matches.indexOf(m) + 1);
+  const connected = matches.filter((m) => occupied(states[m.id]));
+  // The dialog reads this when sending, because rooms can come and go meanwhile.
+  const reach = useRef([]);
+  reach.current = connected.map((m) => m.id);
+  function announce() {
+    // Different words are a new announcement, so every room should get them.
+    if (job.sending && job.text !== text)
+      return toast(
+        "The last announcement is still being sent. Try again soon.",
+      );
+    if (job.text !== text) job = { text, done: [] };
+    show(
+      "Send this announcement?",
+      <Announcement
+        mine={job}
+        reach={reach}
+        where={filter ? slotNames()[filter] : "All slots"}
+        sent={(done) => write((now) => (now === done ? "" : now))}
+      />,
+    );
   }
   useEffect(() => {
     if (!admin()) return;
@@ -2428,7 +3247,11 @@ function Live() {
       }
     >
       <div className="toolbar">
-        <select value={filter} onChange={(ev) => set(ev.target.value)}>
+        <select
+          aria-label="Slot"
+          value={filter}
+          onChange={(ev) => set(ev.target.value)}
+        >
           <option value="">All slots</option>
           {e.slots.map((s) => (
             <option key={s.id} value={s.id}>
@@ -2444,23 +3267,77 @@ function Live() {
         <MatchList matches={matches} />
       ) : (
         <>
-          <div className="actions broadcast">
+          <form
+            className="actions broadcast"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              announce();
+            }}
+          >
             <input
               aria-label="Announcement"
               value={text}
               onChange={(ev) => write(ev.target.value)}
-              placeholder="Announcement for all connected rooms in this view"
+              placeholder="Announcement for connected rooms"
               maxLength="600"
             />
             <Btn
               primary
-              disabled={!text.trim() || !matches.length}
-              onClick={() => control("broadcast")}
+              type="submit"
+              disabled={!text.trim() || !connected.length}
             >
               Broadcast
             </Btn>
-          </div>
+            <small>
+              {connected.length
+                ? "Reaches " + roomCount(connected.length) + " in this view"
+                : "No rooms are connected yet"}
+            </small>
+          </form>
           {error && <p role="alert">{error}</p>}
+          <section className="trouble" aria-label="Rooms needing attention">
+            <h2>
+              {error
+                ? "Room status is out of date"
+                : trouble.length
+                  ? trouble.length +
+                    (trouble.length === 1 ? " room needs" : " rooms need") +
+                    " attention"
+                  : checked
+                    ? "No rooms need attention"
+                    : "Checking rooms…"}
+            </h2>
+            <span role="status" className="sr-only">
+              {trouble
+                .slice(0, 5)
+                .map((m) => roomName(m) + ", " + reasons[m.id])
+                .join(". ")}
+              {trouble.length > 5 && `. And ${trouble.length - 5} more`}
+            </span>
+            {!!trouble.length && (
+              <ul>
+                {trouble.map((m) => (
+                  <li key={m.id}>
+                    <b>{roomName(m)}</b>
+                    <small>{when(slot(m.slot))}</small>
+                    {states[m.id].help?.length ? (
+                      <span className="tag red">{reasons[m.id]}</span>
+                    ) : (
+                      <span>{reasons[m.id]}</span>
+                    )}
+                    <div className="actions">
+                      <Join m={m} />
+                      {states[m.id].help?.length > 0 && (
+                        <Btn onClick={() => control("resolve", [m.id])}>
+                          Mark resolved
+                        </Btn>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
           {table(
             ["Room", "Teams", "Status", "Connected", "Time left", "Actions"],
             matches.map((m, i) => {
@@ -2468,7 +3345,7 @@ function Live() {
                 seconds = Math.ceil((r.remaining || 0) / 1000);
               return [
                 <button className="link" onClick={() => matchInfo(m)}>
-                  {m.room || "Room " + (e.matches.indexOf(m) + 1)}
+                  {roomName(m)}
                 </button>,
                 <>
                   {m.teams.map(team).join(" vs ")}
@@ -2478,21 +3355,16 @@ function Live() {
                 </>,
                 <>
                   {status(m, r)}
-                  {r.help?.length > 0 && (
-                    <button
-                      className="link"
-                      onClick={() => control("resolve", [m.id])}
-                    >
-                      {r.help.join(", ")} · Resolve
-                    </button>
-                  )}
+                  {r.help?.length > 0 && <small>{r.help.join(", ")}</small>}
                 </>,
                 <>
                   {r.online || 0} in room<small>{r.waiting || 0} waiting</small>
                 </>,
                 r.online ? (
                   <>
-                    {Math.floor(seconds / 60)}m {Math.abs(seconds % 60)}s
+                    <span className="nowrap">
+                      {Math.floor(seconds / 60)}m {Math.abs(seconds % 60)}s
+                    </span>
                     <small>{r.running ? "Running" : "Paused"}</small>
                   </>
                 ) : (
@@ -2514,6 +3386,10 @@ function Live() {
                 </div>,
               ];
             }),
+            { 1: "wide", 2: "plain", 3: "plain" },
+            filter
+              ? "No matches at this time."
+              : "No matches yet. Generate a draw in Draw & schedule to create their rooms.",
           )}
         </>
       )}
@@ -2592,6 +3468,7 @@ function Insights() {
               x.scored + " / " + x.matches,
               x.average ?? "—",
             ]),
+            { 1: "plain" },
           )}
         </>
       )}
@@ -2707,7 +3584,7 @@ function brief() {
     </Form>,
   );
 }
-function files(rows) {
+function files(rows, none = "No briefs to download yet.") {
   return table(
     ["File", "Round", "Audience", "Release", ""],
     rows.map((b) => [
@@ -2721,6 +3598,8 @@ function files(rows) {
         onClick={() => download(b.url, b.name)}
       />,
     ]),
+    { 1: "wide" },
+    none,
   );
 }
 function Briefs() {
@@ -2737,12 +3616,20 @@ function Briefs() {
         Competitors can access general material and their assigned side only.
         Judges receive all released material for their rounds.
       </p>
-      {files(e.briefs)}
+      {files(
+        e.briefs,
+        "No briefs yet. Upload one, then choose who can see it and when.",
+      )}
     </Page>
   );
 }
 function Rubric() {
-  const [rows, set] = useState(e.rubric);
+  const [rows, update] = useState(e.rubric);
+  const set = (ev, next) => {
+    // Adding or removing a row is an edit, although it fires no input event.
+    ev.currentTarget.dispatchEvent(new Event("input", { bubbles: true }));
+    update(next);
+  };
   return (
     <Form
       onSave={(d) =>
@@ -2774,91 +3661,176 @@ function Rubric() {
               required={false}
             />
           </div>
-          <Btn icon={Trash2} onClick={() => set(rows.filter((x) => x !== r))}>
+          <Btn
+            icon={Trash2}
+            onClick={(ev) =>
+              set(
+                ev,
+                rows.filter((x) => x !== r),
+              )
+            }
+          >
             Remove
           </Btn>
         </fieldset>
       ))}
       <Btn
         icon={Plus}
-        onClick={() => set([...rows, { key: Date.now(), max: 10 }])}
+        onClick={(ev) => set(ev, [...rows, { key: Date.now(), max: 10 }])}
       >
         Criterion
       </Btn>
     </Form>
   );
 }
-function sheet(m, j) {
+function ScoreSheet({ m, j }) {
   const old = m.sheets?.[j];
-  show(
-    "Score sheet · " + slot(m.slot).round,
-    <Form
-      submit="Submit scores"
-      onSave={(d) =>
-        run({
-          op: "score",
-          id: m.id,
-          judge: j,
-          notes: d.notes,
-          scores: Object.fromEntries(
-            m.teams.map((k) => [
-              k,
-              {
-                values: e.rubric.map((_, i) => d[k + i]),
-                deduction: d[k + "d"],
-                feedback: d[k + "f"],
-              },
-            ]),
-          ),
-        })
-      }
-    >
-      {m.teams.map((k) => (
-        <fieldset key={k}>
-          <legend>{m.names?.[k] || team(k)}</legend>
-          {e.rubric.map((r, i) => (
-            <div key={i} className="score">
-              <div>
-                {r.part} · {r.name}
-                <small>{r.description}</small>
-              </div>
-              <Field
-                name={k + i}
-                type="number"
-                min="0"
-                max={r.max}
-                step=".5"
-                placeholder={"/ " + r.max}
-                value={old?.scores[k].values[i]}
-              />
-            </div>
-          ))}
-          <Field
-            name={k + "d"}
-            type="number"
-            label="Ethics deduction"
-            min="0"
-            value={old?.scores[k].deduction || 0}
-          />
-          <Field
-            name={k + "f"}
-            type="textarea"
-            label="Feedback"
-            required={e.feedback}
-            value={old?.scores[k].feedback}
-          />
-        </fieldset>
-      ))}
-      <Field
-        name="notes"
-        type="textarea"
-        label="Private organiser notes"
-        required={false}
-        value={old?.notes}
-      />
-    </Form>,
-    true,
+  const draft = scoreDraft(e, m.id, j, old);
+  const [saved, setSaved] = useState(draft.read);
+  const [discarded, setDiscarded] = useState(null);
+  const submitted = Object.fromEntries(
+    m.teams.flatMap((k) => [
+      ...e.rubric.map((_, i) => [k + i, old?.scores[k].values[i]]),
+      [k + "d", old?.scores[k].deduction || 0],
+      [k + "f", old?.scores[k].feedback],
+    ]),
   );
+  const initial = { ...submitted, notes: old?.notes, ...saved };
+  const add = (values) =>
+    Object.fromEntries(
+      m.teams.map((k) => [
+        k,
+        e.rubric.reduce((n, _, i) => n + Number(values[k + i] || 0), 0) -
+          Number(values[k + "d"] || 0),
+      ]),
+    );
+  const [totals, setTotals] = useState(() => add(initial));
+  const max = e.rubric.reduce((n, r) => n + r.max, 0);
+  const fill = (values) => {
+    if (values) draft.write(values);
+    else draft.clear();
+    setSaved(values);
+    setTotals(add({ ...submitted, ...values }));
+  };
+  return (
+    <>
+      <div className="notice">
+        <span role="status">
+          {saved
+            ? "Your unsent scores have been restored."
+            : discarded
+              ? "Draft discarded."
+              : "Unsent scores stay in this browser tab until you submit them."}
+        </span>
+        {(saved || discarded) && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setDiscarded(saved ? draft.read() : null);
+              fill(saved ? null : discarded);
+            }}
+          >
+            {saved ? "Discard draft" : "Undo"}
+          </button>
+        )}
+      </div>
+      <Form
+        key={saved ? "draft" : "sheet"}
+        submit="Submit scores"
+        cancel="Finish later"
+        draft
+        onInput={(ev) => {
+          setTotals(add(draft.save(ev.currentTarget)));
+          setDiscarded(null);
+        }}
+        onSave={async (d) => {
+          const done = await run({
+            op: "score",
+            id: m.id,
+            judge: j,
+            notes: d.notes,
+            scores: Object.fromEntries(
+              m.teams.map((k) => [
+                k,
+                {
+                  values: e.rubric.map((_, i) => d[k + i]),
+                  deduction: d[k + "d"],
+                  feedback: d[k + "f"],
+                },
+              ]),
+            ),
+          });
+          if (done) draft.clear();
+        }}
+      >
+        {m.teams.map((k) => (
+          <fieldset key={k}>
+            <legend>{m.names?.[k] || team(k)}</legend>
+            {e.rubric.map((r, i) => (
+              <div key={i} className="score">
+                <div>
+                  <label htmlFor={k + i}>
+                    {r.part} · {r.name}
+                  </label>
+                  <small id={k + i + "-help"}>{r.description}</small>
+                </div>
+                <input
+                  id={k + i}
+                  name={k + i}
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  max={r.max}
+                  step=".5"
+                  required
+                  aria-describedby={k + i + "-help " + k + i + "-max"}
+                  defaultValue={initial[k + i]}
+                />
+                <span id={k + i + "-max"}>out of {r.max}</span>
+              </div>
+            ))}
+            <Field
+              name={k + "d"}
+              type="number"
+              label="Ethics deduction"
+              min="0"
+              value={initial[k + "d"]}
+            />
+            <p className="total">
+              Total{" "}
+              <b>
+                {totals[k]} / {max}
+              </b>
+            </p>
+            <Field
+              name={k + "f"}
+              type="textarea"
+              label="Feedback"
+              required={e.feedback}
+              value={initial[k + "f"]}
+            />
+          </fieldset>
+        ))}
+        <Field
+          name="notes"
+          type="textarea"
+          label="Private organiser notes"
+          required={false}
+          value={initial.notes}
+        />
+        {!admin() && (
+          <small>
+            Scores are final once submitted. Contact the organiser to correct
+            them.
+          </small>
+        )}
+      </Form>
+    </>
+  );
+}
+function sheet(m, j) {
+  show("Score sheet · " + slot(m.slot).round, <ScoreSheet m={m} j={j} />, true);
 }
 function Scoring() {
   const [missing, set] = useState(false);
@@ -2950,13 +3922,27 @@ function Scoring() {
             <Btn onClick={() => run({ op: "chase", id: m.id })}>Remind</Btn>
           ),
         ]),
+        { 1: "plain", 2: "plain" },
+        missing
+          ? "No scores are missing."
+          : "No matches yet. Generate a draw in Draw & schedule first.",
       )}
     </Page>
   );
 }
 function Results() {
   const [r, set] = useState(""),
-    rows = r ? e.roundResults[r] : e.results;
+    rows = r ? e.roundResults[r] : e.results,
+    drawn = e.matches || [],
+    unscored = drawn.filter((m) => m.status !== "Scored").length,
+    undrawn = rounds().filter(
+      (x) => !drawn.some((m) => slot(m.slot).round === x),
+    );
+  const gaps = [
+    unscored &&
+      `${unscored} of ${drawn.length} ${drawn.length === 1 ? "match has" : "matches have"} no final score yet, and will count for no points.`,
+    undrawn.length && "No matches drawn for " + undrawn.join(", ") + ".",
+  ].filter(Boolean);
   return (
     <Page
       title="Results"
@@ -2982,9 +3968,21 @@ function Results() {
               disabled={e.published}
               onClick={() =>
                 confirmAction(
-                  "Publish standings?",
-                  "Share results and anonymous feedback with participants, and prepare email drafts.",
+                  "Publish results?",
+                  <>
+                    {!!gaps.length && (
+                      <b className="warning">{gaps.join(" ")}</b>
+                    )}
+                    Competitors, judges and sponsors will see the standings
+                    straight away, and competitors will see their anonymous
+                    feedback. You cannot unpublish them. Emails are drafted but
+                    not sent.
+                  </>,
                   { op: "publish" },
+                  gaps.length
+                    ? "Publish incomplete results"
+                    : "Publish results",
+                  "Results published. Review the email drafts in Communications.",
                 )
               }
             >
@@ -2996,7 +3994,11 @@ function Results() {
     >
       {e.roundResults && (
         <div className="toolbar">
-          <select value={r} onChange={(ev) => set(ev.target.value)}>
+          <select
+            aria-label="Round"
+            value={r}
+            onChange={(ev) => set(ev.target.value)}
+          >
             <option value="">All rounds</option>
             {rounds().map((x) => (
               <option key={x}>{x}</option>
@@ -3013,6 +4015,8 @@ function Results() {
           t.best,
           <b>{t.points}</b>,
         ]),
+        { 0: "plain", 1: "fill" },
+        "No results yet. Teams are ranked here once judges submit scores.",
       )}
     </Page>
   );
@@ -3021,7 +4025,22 @@ function compose() {
   show("New message", <Composer />, true);
 }
 function Composer() {
-  const [body, set] = useState("");
+  const [body, set] = useState(""),
+    [naming, name] = useState(null),
+    [problem, setProblem] = useState("");
+  // Saved here rather than in a second window, so the message is kept.
+  async function saveTemplate() {
+    if (!naming.trim()) return setProblem("Enter a name for the template.");
+    try {
+      await request({ op: "template", name: naming.trim(), body });
+      await reload();
+      name(null);
+      setProblem("");
+      toast("Template saved. Your message is still here.");
+    } catch (err) {
+      setProblem(err.message);
+    }
+  }
   return (
     <Form submit="Prepare drafts" onSave={(d) => run({ op: "compose", ...d })}>
       <Field
@@ -3056,21 +4075,46 @@ function Composer() {
           "{first_name} {partner_name} {partner_email} {event} {slot} {meeting_link} {judge_names} {brief_release} {link} · {if:solo}Text{end} · conditions include partner, judge and weekday names in lowercase."
         }
       </small>
-      <Btn
-        onClick={() =>
-          body
-            ? openForm(
-                "Save template",
-                "template",
-                [["name", "Template name"]],
-                {},
-                { body },
-              )
-            : toast("Enter a message first")
-        }
-      >
-        Save as template
-      </Btn>
+      {naming === null ? (
+        <Btn onClick={() => (body ? name("") : toast("Enter a message first"))}>
+          Save as template
+        </Btn>
+      ) : (
+        <div className="naming">
+          <label>
+            Template name
+            {problem && (
+              <span className="problem" role="alert">
+                {problem}
+              </span>
+            )}
+            <input
+              autoFocus
+              value={naming}
+              onChange={(ev) => name(ev.target.value)}
+              onKeyDown={(ev) => {
+                if (ev.key !== "Enter") return;
+                ev.preventDefault();
+                saveTemplate();
+              }}
+            />
+          </label>
+          {Object.hasOwn(e.templates, naming.trim()) && (
+            <small>This replaces the template that has this name.</small>
+          )}
+          <div className="actions">
+            <Btn onClick={saveTemplate}>Save template</Btn>
+            <Btn
+              onClick={() => {
+                name(null);
+                setProblem("");
+              }}
+            >
+              Do not save
+            </Btn>
+          </div>
+        </div>
+      )}
     </Form>
   );
 }
@@ -3139,6 +4183,7 @@ function Communications() {
                   "Discard selected drafts?",
                   chosen.length + " messages will be removed.",
                   { op: "discard", ids },
+                  "Discard " + chosen.length,
                 )
               }
             >
@@ -3156,6 +4201,7 @@ function Communications() {
           !sent && (
             <input
               type="checkbox"
+              aria-label={"Select message to " + m.email}
               checked={ids.includes(m.id)}
               onChange={(ev) =>
                 pick(
@@ -3171,6 +4217,10 @@ function Communications() {
           badge(sent ? "Accepted" : "Draft", sent ? "green" : "orange"),
           <Btn onClick={() => preview([m])}>Preview</Btn>,
         ]),
+        { 0: "plain", 1: "fill", 2: "wide", 3: "plain" },
+        sent
+          ? "Nothing sent yet."
+          : "No drafts to check. Registrations, draws and match changes add emails here.",
       )}
     </Page>
   );
@@ -3181,6 +4231,8 @@ function History() {
       {table(
         ["Date", "Activity"],
         e.activity.map((a) => [a.time.replace("T", " "), a.text]),
+        { 0: "plain", 1: "wide" },
+        "No activity yet.",
       )}
     </Page>
   );
@@ -3200,7 +4252,7 @@ function Integrations() {
       <small>Event ID · {e.id}</small>
       <div className="actions">
         <Video size={18} />
-        <b>Accord video</b>
+        <b>Negotiate! video</b>
         {badge("Built in", "green")}
       </div>
       <small>
@@ -3219,6 +4271,7 @@ function Integrations() {
                     "Disconnect " + name + "?",
                     "Revoke this event’s access.",
                     { op: "disconnect", provider: name },
+                    "Disconnect " + name,
                   )
                 }
               >
@@ -3250,6 +4303,17 @@ function Integrations() {
   );
 }
 function Config() {
+  const [changed, setChanged] = useState(false);
+  const edits = useRef(0);
+  const mark = (value) => {
+    unsaved = value;
+    setChanged(value);
+  };
+  useEffect(() => () => (unsaved = false), []);
+  // The Save bar appears on the first edit, so lift the field above it.
+  useEffect(() => {
+    if (changed) document.activeElement.scrollIntoView({ block: "nearest" });
+  }, [changed]);
   return (
     <Page
       title="Settings"
@@ -3286,19 +4350,28 @@ function Config() {
               <Btn onClick={() => run({ op: "revoke", id: x.id })}>Revoke</Btn>
             </div>,
           ]),
+          { 1: "plain", 2: "end" },
         )}
       <Form
-        onSave={(d) =>
-          run({
+        className={changed ? "changed" : ""}
+        onInput={() => {
+          edits.current++;
+          mark(true);
+        }}
+        onSave={async (d) => {
+          const before = edits.current;
+          const saved = await run({
             op: "settings",
             ...d,
             size: +d.size,
             panel: +d.panel,
             seeds: +d.seeds,
-          })
-        }
+          });
+          if (saved && before === edits.current) mark(false);
+        }}
         cancel={false}
         submit="Save settings"
+        note={changed && "You have unsaved changes"}
       >
         <div className="two">
           {Object.entries({
@@ -3398,52 +4471,28 @@ function Portal() {
         {e.results && <Results />}
       </>
     );
-  const p = e.me;
+  const p = e.me,
+    judging = e.role === "Judge",
+    over = (m) => ["Done", "Scored"].includes(m.status);
   return (
     <>
-      <h2>{p.name}</h2>
-      {e.role === "Competitor" && e.results && (
-        <Btn
-          icon={Download}
-          onClick={() => download("/api/certificates", "certificate.pdf")}
-        >
-          Certificate
-        </Btn>
-      )}
-      <div className="actions">
-        <Btn
-          onClick={() =>
-            show(
-              "Update availability",
-              <Form
-                onSave={(d) => run({ op: "availability", slots: selected(d) })}
-              >
-                <Availability value={p.slots} />
-              </Form>,
-            )
-          }
-        >
-          Change availability
-        </Btn>
-        {e.role === "Judge" ? (
+      <div className="section">
+        <h2>Your matches</h2>
+        {judging && (
           <Btn disabled={p.checked} onClick={() => run({ op: "checkin" })}>
             {p.checked ? "Checked in" : "Check in"}
           </Btn>
-        ) : (
-          <>
-            <Btn
-              onClick={() =>
-                openForm("Solo participation", "choice", [
-                  ["mode", "Choose if unpaired", ["Pair me", "Solo"]],
-                ])
-              }
-            >
-              Solo options
-            </Btn>
-            <Btn onClick={() => withdraw(p)}>Withdraw</Btn>
-          </>
         )}
       </div>
+      {e.matches.length ? (
+        <p>All times are {e.zone} time.</p>
+      ) : (
+        <p>
+          {p.slots.length || !e.slots.length
+            ? "You have no matches yet. They appear here once the organiser has made the draw."
+            : "You have no matches yet, and you have not said when you are free. Change your availability below so that you can be given one."}
+        </p>
+      )}
       {e.matches.map((m) => (
         <fieldset key={m.id}>
           <legend>
@@ -3453,10 +4502,21 @@ function Portal() {
             {m.teams.map((k, i) => "ABC"[i] + ": " + m.names[k]).join(" vs ")}
           </h3>
           <p>
-            {m.panel.join(", ")} · <Room room={m.room} />
+            {!judging && m.teams.includes(p.team) && (
+              <>
+                <b>You are side {"ABC"[m.teams.indexOf(p.team)]}</b> ·{" "}
+              </>
+            )}
+            {m.panel.length === 1 ? "Judge" : "Judges"}: {m.panel.join(", ")}
+            {m.room && (
+              <>
+                {" "}
+                · <Room room={m.room} />
+              </>
+            )}
           </p>
           <div className="actions">
-            <Join m={m} />
+            <Join m={m} primary={!judging || !over(m)} />
             {m.hasAgreement && (
               <Btn
                 onClick={async () => {
@@ -3488,18 +4548,26 @@ function Portal() {
                 View terms
               </Btn>
             )}
-            <Btn onClick={() => download("/api/calendar/" + m.id, "match.ics")}>
-              Calendar
-            </Btn>
-            {e.role === "Judge" && (
+            {!over(m) && (
+              <Btn
+                onClick={() => download("/api/calendar/" + m.id, "match.ics")}
+              >
+                Add to calendar
+              </Btn>
+            )}
+            {judging && (
               <>
-                <Btn onClick={() => incident(m)}>Incident</Btn>
+                <Btn onClick={() => incident(m)}>Report a problem</Btn>
                 <Btn
-                  primary
+                  primary={over(m)}
                   disabled={m.submitted}
                   onClick={() => sheet(m, p.id)}
                 >
-                  {m.submitted ? "Submitted" : "Score sheet"}
+                  {m.submitted
+                    ? "Submitted"
+                    : scoreDraft(e, m.id, p.id).read()
+                      ? "Continue score sheet"
+                      : "Score sheet"}
                 </Btn>
               </>
             )}
@@ -3509,15 +4577,74 @@ function Portal() {
           ))}
         </fieldset>
       ))}
-      <h2>Released briefs</h2>
-      {files(e.briefs)}
-      {e.role === "Judge" &&
-        table(
-          ["Part", "Criterion", "Max", "Description"],
-          e.rubric.map((r) => [r.part, r.name, r.max, r.description]),
+      {e.results && (
+        <>
+          <Results />
+          {!judging && (
+            <Btn
+              icon={Download}
+              onClick={() => download("/api/certificates", "certificate.pdf")}
+            >
+              Download your certificate
+            </Btn>
+          )}
+        </>
+      )}
+      <h2>Your briefs</h2>
+      {files(
+        e.briefs,
+        "No briefs yet. Each one appears here when the organiser releases it.",
+      )}
+      {judging && (
+        <>
+          <h2>Scoring criteria</h2>
+          {table(
+            ["Part", "Criterion", "Max", "Description"],
+            e.rubric.map((r) => [r.part, r.name, r.max, r.description]),
+            { 0: "plain", 1: "fill", 3: "wide" },
+          )}
+        </>
+      )}
+      <h2>Your details</h2>
+      <p>
+        {p.name}
+        {p.email && " · " + p.email}
+      </p>
+      <div className="actions">
+        <Btn
+          onClick={() =>
+            show(
+              "Update availability",
+              <Form
+                onSave={(d) => run({ op: "availability", slots: selected(d) })}
+              >
+                <Availability value={p.slots} />
+              </Form>,
+            )
+          }
+        >
+          Change availability
+        </Btn>
+        {!judging && (
+          <>
+            <Btn
+              onClick={() =>
+                openForm("Solo participation", "choice", [
+                  ["mode", "Choose if unpaired", ["Pair me", "Solo"]],
+                ])
+              }
+            >
+              Solo options
+            </Btn>
+            <Btn onClick={() => withdraw(p)}>Withdraw</Btn>
+          </>
         )}
-      {e.results && <Results />}
+      </div>
     </>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(
+  <Boundary>
+    <App />
+  </Boundary>,
+);

@@ -740,7 +740,7 @@ def action(request: Request, a: dict):
         elif op in ["connect", "disconnect"]:
             check(role == "Organiser", "Organisers only.")
             if op == "connect":
-                check(a["provider"] == "gmail", "Use Accord video rooms.")
+                check(a["provider"] == "gmail", "Use Negotiate! video rooms.")
                 url = providers.begin(e, a["provider"])
                 save(c, e)
                 return {"url": url}

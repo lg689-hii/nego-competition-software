@@ -3,6 +3,7 @@ const config = JSON.parse(fs.readFileSync("wrangler.jsonc", "utf8"));
 const id = process.env.D1_DATABASE_ID;
 if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id))
   throw Error("Set D1_DATABASE_ID to your provisioned D1 UUID");
+delete config.vpc_services;
 config.main = "cloudflare/native.js";
 config.compatibility_flags = ["nodejs_compat"];
 config.durable_objects.bindings.push({ name: "API", class_name: "AccordAPI" });

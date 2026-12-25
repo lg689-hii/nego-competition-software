@@ -1,8 +1,8 @@
-# Accord · University competition marketplace
+# Negotiate! · University competition marketplace
 
 Students can discover and register for negotiations, moots and M&A competitions. Each university society can create its own workspace, publish selected events and manage the draw, video rooms, judging and results. The same deployment can serve several societies.
 
-## Run Accord
+## Run Negotiate!
 
 Use Node 24 and Python 3.12. From the repository root run
 
@@ -30,6 +30,8 @@ Open http://127.0.0.1:3000. The local Worker serves the UI, video signalling and
 In **Live control**, click **Join meeting**. For a group test, open assigned competitors’ personal links in separate browser profiles and join the same match. A judge or organiser can admit participants. Open **Chat** and choose **Everyone** or **My team**. See the [meeting guide](docs/PILOT.md#run-a-negotiation) and [Cloudflare deployment guide](docs/CLOUDFLARE.md).
 
 With a local sample server running, Python Playwright installed and Chromium on PATH, run `npm run test:browser` in another terminal. It exercises host sign-up, mobile registration, listing removal, organiser workflows, and a four-person meeting using simulated devices. It creates local test accounts and events, so use a separate development store.
+
+Run `python3 tests/ux_audit.py` against the same server to measure accessibility and layout on every main screen, in both themes and at phone and desktop widths. Results of past design reviews are in the [UX log](docs/ux/LOG.md).
 
 ## The problem
 

@@ -1,3 +1,8 @@
+/* The public site has one light palette, whatever the workspace theme is. */
+.market,
+.market-dialog {
+  color-scheme: light;
+}
 .market {
   min-height: 100dvh;
   background: #fafafd;
@@ -37,6 +42,8 @@
   color: #21213c;
 }
 .mk-brand .brand {
+  overflow-wrap: normal;
+  white-space: nowrap;
   min-height: auto;
   padding: 0;
   margin-right: 28px;
@@ -131,7 +138,7 @@
   outline: none;
 }
 .mk-search input::placeholder {
-  color: #828195;
+  color: var(--muted);
 }
 .mk-title,
 .mk-filter {
@@ -310,7 +317,7 @@
 .mk-foot {
   margin-top: 58px;
   padding: 28px 0;
-  color: #747489;
+  color: var(--muted);
   border-top: 1px solid #e3e3ed;
   font-size: 13px;
   gap: 14px;
@@ -335,6 +342,7 @@
   max-height: 92dvh;
   border-radius: 20px;
   padding: 0;
+  background: #fff;
   color: #282640;
   box-shadow: 0 16px 75px #20174a40;
 }
@@ -567,7 +575,7 @@
     font-size: 17px;
   }
   .mk-bar .mk-primary {
-    font-size: 11px;
+    font-size: 12px;
   }
   .mk-filter button {
     padding: 0 7px;

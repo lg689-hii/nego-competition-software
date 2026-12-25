@@ -90,8 +90,8 @@ def issue_code(address, key, purpose):
             json={
                 "from": os.environ["MAIL_FROM"],
                 "to": [address],
-                "subject": "Your Accord verification code",
-                "text": f"Enter {code} to verify your Accord email. It expires in ten minutes. If you did not request this, ignore this email.",
+                "subject": "Your Negotiate! verification code",
+                "text": f"Enter {code} to verify your Negotiate! email. It expires in ten minutes. If you did not request this, ignore this email.",
             },
             timeout=10,
         ).raise_for_status()

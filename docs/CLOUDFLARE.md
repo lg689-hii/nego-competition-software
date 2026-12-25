@@ -1,4 +1,4 @@
-# Hosting Accord on Cloudflare
+# Hosting Negotiate! on Cloudflare
 
 The local demo requires no account. A public deployment requires an account with the chosen services enabled and may incur costs. Use a staging hostname and synthetic records first. The commands below create real resources or publish changes unless marked as a dry run.
 
@@ -34,7 +34,7 @@ Use Node 24, Python 3.12 and a working Docker engine. Run the install and build 
    npx wrangler secret put APP_URL --config wrangler.native.json
    ```
 
-4. Publish with `npm run deploy:native` with the same D1 environment variable set. The default Worker name is `accord-video`. Verify its hostname against `APP_URL`. Use **Host a competition** to create an account. Complete the emailed code challenge. Repeat in a second profile with an independent mailbox and verify that each workspace sees only its own competitions. Confirm listing visibility and registration from a signed-out browser.
+4. Publish with `npm run deploy:native` with the same D1 environment variable set. The default Worker name is `negotiate`. Verify its hostname against `APP_URL`. Use **Host a competition** to create an account. Complete the emailed code challenge. Repeat in a second profile with an independent mailbox and verify that each workspace sees only its own competitions. Confirm listing visibility and registration from a signed-out browser.
 
 Hosted accounts use salted scrypt passwords, encrypted account records and revocable one-day cookies. The production API requires email verification for new accounts and password resets. The shared email service sends verification codes. Event announcements require their own authorised mail setup. An optional legacy `ACCORD_OWNER` secret of at least 32 random characters enables a separate legacy workspace. It grants no access to university accounts. Never deploy with `ACCORD_DEMO=1` or reuse local demo data.
 
@@ -45,6 +45,10 @@ The API runs as one named instance to serialise updates. An in-memory directory 
 Use the default `wrangler.jsonc` for the Worker and room objects. Run `npm run origin` on a private host with persistent `ACCORD_DATA`, verified `MAIL_FROM`, `RESEND_API_KEY` and HTTPS `APP_URL` set to the public Worker origin. Keep a single API process. Back up the local key and SQLite database. This path uses the server's reminder process.
 
 Expose the loopback API through a private Cloudflare Tunnel protected by an Access service token policy. Set Worker secrets `ACCORD_ORIGIN` to the tunnel's HTTPS origin and `ACCESS_CLIENT_ID` and `ACCESS_CLIENT_SECRET` to that service token's credentials. Use `npx wrangler secret put NAME` and `npm run deploy` for this path. Keep the API inaccessible directly from browsers. Do not mix the two deployment modes on the same Worker without a migration plan.
+
+### Without a domain
+
+`wrangler.jsonc` also binds `API_VPC`, a Workers VPC service that reaches `127.0.0.1:3100` through the `negotiate-api` Cloudflare Tunnel. This needs no public hostname, domain or Access token. The Worker uses it when `ACCORD_ORIGIN` is unset. Workers VPC is in beta. Run `cloudflared` on the API host with that tunnel's token, using QUIC (outbound UDP 7844). Replace the service ID when deploying to another account.
 
 ## Video and chat
 
