@@ -6,7 +6,6 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 
 | Severity | Problem | Evidence |
 |---|---|---|
-| 2 | Server errors appear in a temporary toast, not beside the field | Duplicate email on the registration form |
 | 2 | Optional registration fields are not marked | Registration form |
 | 2 | A reload clears a part-filled registration form | Performed at 390 px |
 | 2 | "Save as template" replaces the message being written | It now warns first, but the message cannot be kept and saved in one step |
@@ -172,3 +171,19 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Evidence after:** `tests/flows_browser.py` checks the menu, Back, Keep editing, saving and leaving on a phone. The first version let the bar cover the edited field, which the test now prevents.
 
 **Still uncertain:** whether 24 settings should be grouped. That needs organisers to sort them.
+
+## Cycle 10 · 25 December 2026 · Errors stay beside the field
+
+**Problem and severity:** 3. When the server refused a form, the reason appeared in a message at the edge of the screen for 4.5 seconds. On a phone the registration form is about three screens long, so a student could miss it and see a form that seemed to do nothing.
+
+**Evidence before:** submitted a used email on the registration form. Five seconds later nothing on the page explained the refusal, and focus was still on the button.
+
+**Guidance used:** [GOV.UK error message](https://design-system.service.gov.uk/components/error-message/) and WCAG 2.2 [3.3.1 Error Identification](https://www.w3.org/WAI/WCAG22/quickref/).
+
+**Change:** the shared `Form` keeps the reason until the person edits. If it concerns one field, it appears beside that field, which takes focus. Otherwise it appears above the button. Every value is kept.
+
+**Alternatives rejected:** a longer message at the edge of the screen, because it still would not say which field to correct. New error codes from the server, because that changes the API contract. The field is matched from the message instead.
+
+**Evidence after:** `tests/flows_browser.py` checks both kinds on a phone, five seconds after the refusal. The audit caught a first version that also recoloured status labels in dark mode.
+
+**Still uncertain:** a reworded server message would lose its field and appear above the button.

@@ -202,5 +202,32 @@ with sync_playwright() as pw:
     assert welcome.input_value() == "Hello all"
     print("Unsaved settings OK")
 
+    # A refused form keeps its message beside the field until it is corrected.
+    page = start(390, 844)
+    data = state(page)
+    form = link(page, data["public"])
+    form.locator('[name="name"]').fill("New Person")
+    form.locator('[name="email"]').fill(data["people"][0]["email"])
+    form.locator('[name="uni"]').fill("Leeds")
+    form.locator("fieldset input").first.check()
+    click(form, "Register")
+    message = form.locator("label", has_text="Already registered.")
+    message.wait_for()
+    email = form.locator('[name="email"]')
+    assert email.evaluate("el => el === document.activeElement")
+    assert email.get_attribute("aria-invalid") == "true"
+    assert form.locator('[name="uni"]').input_value() == "Leeds"
+    assert not form.locator(".toast").count()
+    form.wait_for_timeout(5000)
+    assert message.is_visible()
+    email.fill("new.person@example.com")
+    message.wait_for(state="hidden")
+    # An error about no single field stays above the button.
+    visit(page, "draw-schedule")
+    click(page, "Generate draw")
+    page.locator("dialog").get_by_role("button", name="Generate draw").click()
+    page.get_by_role("alert").get_by_text("Round already drawn").wait_for()
+    print("Form errors OK")
+
     assert not errors, errors
     browser.close()

@@ -11,6 +11,7 @@
   --warn-bg: #fff2d9;
   --danger: #b23c42;
   --danger-bg: #ffebeb;
+  --problem: var(--danger);
   --line: #e6e6ec;
   --purple: #6b4be5;
   --side: 238px;
@@ -806,6 +807,16 @@ main h1:focus {
   overflow: hidden;
   clip-path: inset(50%);
 }
+.problem {
+  color: var(--problem);
+  font-weight: 550;
+}
+p.problem {
+  margin: 0;
+}
+[aria-invalid="true"] {
+  border: 2px solid var(--problem) !important;
+}
 .nowrap {
   white-space: nowrap;
 }
@@ -837,7 +848,7 @@ html:has(form.changed) {
   margin: 10px 0 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--danger);
+  border: 1px solid var(--problem);
   border-radius: 12px;
 }
 .trouble li {
@@ -1529,6 +1540,7 @@ form.broadcast {
 }
 [data-theme="dark"] {
   --page: #16161f;
+  --problem: #ff9d98;
   --line: #393946;
   --muted: #acacbe;
   color-scheme: dark;

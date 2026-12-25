@@ -245,6 +245,22 @@ function Icon({ icon: I, title, ...props }) {
 function Empty({ children }) {
   return <div className="empty">{children}</div>;
 }
+// What the server refused, and the field it names, for the form being sent.
+const Problem = React.createContext(null);
+let refused = null;
+let submitting = false;
+const problemFields = [
+  [/partner/i, "partner"],
+  [/already registered|already uses|email/i, "email"],
+  [/university/i, "uni"],
+  [/time zone/i, "zone"],
+  [/brand colour/i, "accent"],
+  [/capacity/i, "capacity"],
+  [/duration/i, "minutes"],
+  [/unique round/i, "round"],
+  [/room occupied|room too small/i, "room"],
+  [/start date/i, "start"],
+];
 function Field({
   label,
   name,
@@ -254,10 +270,19 @@ function Field({
   required = true,
   ...props
 }) {
-  const attr = { name, required, defaultValue: value ?? "", ...props };
+  const problem = React.useContext(Problem);
+  const wrong = problem?.name === name && problem;
+  const attr = {
+    name,
+    required,
+    defaultValue: value ?? "",
+    ...props,
+    ...(wrong && { "aria-invalid": true }),
+  };
   return (
     <label>
       {label}
+      {wrong && <span className="problem">{wrong.text}</span>}
       {options ? (
         <select {...attr}>
           {(Array.isArray(options)
@@ -295,12 +320,23 @@ function Form({
   cancel = true,
   draft = false,
   note,
+  onInput,
   ...props
 }) {
+  const [problem, setProblem] = useState(null);
+  const form = useRef();
+  useEffect(() => {
+    if (problem?.name) form.current.elements[problem.name].focus();
+  }, [problem]);
   return (
     <form
+      ref={form}
       data-draft={draft || undefined}
       {...props}
+      onInput={(ev) => {
+        if (!problem?.name || ev.target.name === problem.name) setProblem(null);
+        onInput?.(ev);
+      }}
       onSubmit={async (ev) => {
         ev.preventDefault();
         const f = ev.currentTarget;
@@ -310,14 +346,28 @@ function Form({
           if (i.type === "checkbox") d[i.name] = i.checked;
           if (i.type === "number") d[i.name] = i.valueAsNumber;
         }
+        refused = null;
+        submitting = true;
         try {
           await onSave(d);
         } catch (err) {
-          toast(err.message);
+          refused = err.message;
+        } finally {
+          submitting = false;
         }
+        if (!refused || !f.isConnected) return;
+        const name = problemFields.find(
+          ([words, key]) => words.test(refused) && f.elements[key]?.focus,
+        )?.[1];
+        setProblem({ text: refused, name });
       }}
     >
-      {children}
+      <Problem value={problem}>{children}</Problem>
+      {problem && !problem.name && (
+        <p className="problem" role="alert">
+          {problem.text}
+        </p>
+      )}
       <footer>
         {note && <small role="status">{note}</small>}
         {cancel && (
@@ -741,7 +791,9 @@ function App() {
       toast(done || r.message);
       return true;
     } catch (err) {
-      toast(err.message);
+      // A form keeps the message beside its fields. Elsewhere it is brief.
+      refused = err.message;
+      if (!submitting) toast(err.message);
       return false;
     } finally {
       setBusy(false);
