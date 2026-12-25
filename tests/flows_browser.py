@@ -1,48 +1,8 @@
-"""Browser checks for actions that are hard to undo and work that must survive."""
+"""Browser checks for actions that are hard to undo during an event."""
 
-import os
-import shutil
+from flows import click, flows, state, visit
 
-from playwright.sync_api import sync_playwright
-
-BASE = "http://127.0.0.1:" + os.getenv("PORT", "3000") + "/"
-
-with sync_playwright() as pw:
-    browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
-    errors = []
-
-    def start(width=1280, height=860):
-        """Open a new sample workspace and return its page and state."""
-        context = browser.new_context(viewport={"width": width, "height": height})
-        page = context.new_page()
-        page.set_default_timeout(12000)
-        page.on("pageerror", lambda e: errors.append(str(e)))
-        page.goto(BASE + "?demo=1")
-        page.locator("main h1, .hero").first.wait_for()
-        return page
-
-    def state(page):
-        return page.evaluate(
-            """() => fetch("/api/state", { headers: { "X-Accord": "1" } })
-            .then((r) => r.json())"""
-        )
-
-    def visit(page, name):
-        page.goto(BASE + "?demo=1&page=" + name)
-        page.locator("main h1").wait_for()
-
-    def link(page, token):
-        """Open a private link in its own tab, as a participant would."""
-        tab = page.context.new_page()
-        tab.set_default_timeout(12000)
-        tab.on("pageerror", lambda e: errors.append(str(e)))
-        tab.goto(BASE + "#" + token)
-        tab.locator(".portal-head h1").wait_for()
-        return tab
-
-    def click(page, text):
-        page.get_by_role("button", name=text, exact=True).first.click()
-
+with flows() as (start, link):
     # Confirmations say who is affected, and the button names the action.
     page = start()
     visit(page, "results")
@@ -106,11 +66,45 @@ with sync_playwright() as pw:
     click(page, "Send now")
     page.get_by_text("Rooms unavailable. Nothing was sent.").wait_for()
     broken.clear()
+    page.wait_for_timeout(100)
     # People still waiting to be admitted hear announcements too.
     rooms[ids[1]] = {"online": 0, "waiting": 4, "judges": 0}
     click(page, "Send now")
     page.get_by_text("Announcement sent to 2 connected rooms").wait_for()
     assert [(x["ids"], x["text"]) for x in sent] == [(ids[:2], "Lunch is at 1")]
+    # Closing the check during a slow send cannot send twice, and a send that
+    # stops halfway carries on with the rooms that have not had it.
+    crowd = start()
+    data = state(crowd)
+    first = data["matches"][0]
+    data["matches"] = [{**first, "id": f"m{i}"} for i in range(50)]
+    crowd.route("**/api/state", lambda route: route.fulfill(json=data))
+    calls = []
+
+    def many(route):
+        body = route.request.post_data_json
+        if body["action"] == "broadcast":
+            calls.append(len(body["ids"]))
+            if len(calls) == 2:
+                return route.fulfill(status=503, json={"detail": "Rooms unavailable."})
+            if len(calls) == 3:
+                crowd.wait_for_timeout(700)
+        route.fulfill(json={k: {"online": 2, "judges": 1} for k in body["ids"]})
+
+    crowd.route("**/api/operations", many)
+    visit(crowd, "live-control")
+    crowd.get_by_label("Announcement").fill("Ten minutes left")
+    crowd.get_by_text("Reaches 50 connected rooms").wait_for()
+    click(crowd, "Broadcast")
+    click(crowd, "Send now")
+    crowd.get_by_text("It reached 40 connected rooms").wait_for()
+    click(crowd, "Cancel")
+    click(crowd, "Broadcast")
+    crowd.get_by_text("10 connected rooms still to reach").wait_for()
+    click(crowd, "Send now")
+    click(crowd, "Cancel")
+    crowd.get_by_text("Announcement sent to 50 connected rooms").wait_for()
+    assert calls == [40, 10, 10], calls
     print("Broadcast OK")
 
     # Rooms in trouble are listed above the table, wherever they sit in it.
@@ -135,99 +129,3 @@ with sync_playwright() as pw:
     page.get_by_text("Room status is out of date").wait_for()
     assert not page.get_by_text("No rooms need attention").count()
     print("Rooms needing attention OK")
-
-    # Working through a search survives messages, dialogs and theme changes.
-    page = start()
-    for name, find, total in [
-        ("registration", "Campbell", 64),
-        ("judges", "Zhang", 12),
-    ]:
-        visit(page, name)
-        search = page.get_by_role("searchbox")
-        search.fill(find)
-        rows = page.locator("tbody tr").count()
-        assert 0 < rows < total
-        page.get_by_text(f"{rows} of {total}").wait_for()
-        page.locator("tbody").get_by_role("button", name="Edit").last.click()
-        click(page, "Cancel")
-        click(page, "Dark mode")
-        click(page, "Light mode")
-        page.locator("tbody").get_by_role(
-            "button", name="Copy private access link"
-        ).last.click()
-        page.get_by_label("Close").or_(page.locator(".toast")).first.wait_for()
-        assert search.input_value() == find
-        assert page.locator("tbody tr").count() == rows
-        page.keyboard.press("Escape")
-        search.fill("nobody at all")
-        click(page, "Clear search")
-        assert page.locator("tbody tr").count() == total
-    print("Search kept OK")
-
-    # Settings ask before unsaved changes are lost, and Save stays in view.
-    page = start(390, 844)
-    visit(page, "results")
-    click(page, "Toggle sidebar")
-    page.locator("nav button", has_text="Settings").click()
-    welcome = page.locator('[name="welcome"]')
-    welcome.fill("Hello all")
-    page.get_by_text("You have unsaved changes").wait_for()
-    save = page.get_by_role("button", name="Save settings")
-    assert save.bounding_box()["y"] < 844
-    # The bar that holds Save must not cover the field being edited.
-    box = welcome.bounding_box()
-    bar = page.locator("form.changed > footer").bounding_box()
-    assert box["y"] + box["height"] <= bar["y"]
-    page.go_back()
-    page.get_by_text("Leave without saving?").wait_for()
-    click(page, "Keep editing")
-    assert welcome.input_value() == "Hello all" and "page=settings" in page.url
-    page.evaluate("scrollTo(0, 0)")
-    click(page, "Toggle sidebar")
-    page.locator("nav button", has_text="Teams").click()
-    click(page, "Keep editing")
-    # The menu gets out of the way of the form.
-    page.locator("nav").wait_for(state="hidden")
-    save.click()
-    page.get_by_text("You have unsaved changes").wait_for(state="hidden")
-    assert state(page)["welcome"] == "Hello all"
-    welcome.fill("Not wanted")
-    page.evaluate("scrollTo(0, 0)")
-    click(page, "Toggle sidebar")
-    page.locator("nav button", has_text="Teams").click()
-    click(page, "Leave without saving")
-    page.get_by_role("heading", name="Teams", exact=True).wait_for()
-    page.go_back()
-    page.get_by_role("heading", name="Settings", exact=True).wait_for()
-    assert welcome.input_value() == "Hello all"
-    print("Unsaved settings OK")
-
-    # A refused form keeps its message beside the field until it is corrected.
-    page = start(390, 844)
-    data = state(page)
-    form = link(page, data["public"])
-    form.locator('[name="name"]').fill("New Person")
-    form.locator('[name="email"]').fill(data["people"][0]["email"])
-    form.locator('[name="uni"]').fill("Leeds")
-    form.locator("fieldset input").first.check()
-    click(form, "Register")
-    message = form.locator("label", has_text="Already registered.")
-    message.wait_for()
-    email = form.locator('[name="email"]')
-    assert email.evaluate("el => el === document.activeElement")
-    assert email.get_attribute("aria-invalid") == "true"
-    assert form.locator('[name="uni"]').input_value() == "Leeds"
-    assert not form.locator(".toast").count()
-    form.wait_for_timeout(5000)
-    assert message.is_visible()
-    email.fill("new.person@example.com")
-    message.wait_for(state="hidden")
-    # An error about no single field stays above the button.
-    visit(page, "draw-schedule")
-    click(page, "Generate draw")
-    page.locator("dialog").get_by_role("button", name="Generate draw").click()
-    page.get_by_role("alert").get_by_text("Round already drawn").wait_for()
-    print("Form errors OK")
-
-    assert not errors, errors
-    browser.close()

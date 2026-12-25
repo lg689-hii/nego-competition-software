@@ -20,7 +20,8 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 
 ### Questions for the owner
 
-- Should Accord reject a brand accent that is too pale for white button text, or keep the colour and switch to dark text? Rejecting is simpler but changes what the settings API accepts.
+- May the server edit people by their ID? It matches them by email, so a corrected address cannot be saved safely for judges, or for competitors without a student ID. This adds a field to the registration API, updates the stored address that partners name each other by, and needs an update on the VM. Cycle 11 blocks the harmful cases in the browser until then.
+- Should Negotiate! reject a brand accent that is too pale for white button text, or keep the colour and switch to dark text? Rejecting is simpler but changes what the settings API accepts.
 
 ## Cycle 1 · 24 December 2026 · Unsent scores are no longer lost
 
@@ -187,3 +188,21 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Evidence after:** `tests/flows_browser.py` checks both kinds on a phone, five seconds after the refusal. The audit caught a first version that also recoloured status labels in dark mode.
 
 **Still uncertain:** a reworded server message would lose its field and appear above the button.
+
+## Cycle 11 · 25 December 2026 · One person's entry cannot overwrite another's
+
+**Problem and severity:** 4. The server matches people by email address and replaces what it finds. Adding a competitor with an address already in use replaced the other person's name and university. Correcting a mistyped address left two entries for one person, who could then be drawn twice.
+
+**Evidence before:** both were performed in a sample workspace. "Different Human", added with a used address, replaced "Typo Person". Correcting one address turned one entry into two.
+
+**Guidance used:** [NN/g heuristics 5 and 9](https://www.nngroup.com/articles/ten-usability-heuristics/) (error prevention, recovery).
+
+**Change:** the organiser's form names the person who already has the address or student ID and stops. A changed address is accepted only when a saved student ID proves it is the same person. Otherwise the form says what to do first.
+
+**Alternatives rejected:** editing by ID on the server is the real fix. It was written and then reverted before any commit, because it changes the API and stored data. It is now a question for the owner.
+
+**Evidence after:** `tests/forms_browser.py` tries both cases, follows the advice in the message and checks that nobody else's entry changed.
+
+**Review of cycles 8 and 9:** the reviewer kept both. Closing the broadcast check during a slow or partly failed send could send the text twice, and an edit made while Settings were saving was not protected. Both are fixed here, and the count of rooms now stays current.
+
+**Still uncertain:** CSV import still updates people with the same address, as its form says it will.

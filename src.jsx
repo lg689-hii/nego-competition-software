@@ -347,18 +347,22 @@ function Form({
           if (i.type === "number") d[i.name] = i.valueAsNumber;
         }
         refused = null;
+        let field;
         submitting = true;
         try {
           await onSave(d);
         } catch (err) {
           refused = err.message;
+          field = err.field;
         } finally {
           submitting = false;
         }
         if (!refused || !f.isConnected) return;
-        const name = problemFields.find(
-          ([words, key]) => words.test(refused) && f.elements[key]?.focus,
-        )?.[1];
+        const name =
+          field ||
+          problemFields.find(
+            ([words, key]) => words.test(refused) && f.elements[key]?.focus,
+          )?.[1];
         setProblem({ text: refused, name });
       }}
     >
@@ -1666,6 +1670,41 @@ function Challenge({ sitekey }) {
   );
 }
 
+// The server matches people by email or student ID and replaces what it finds.
+// Stop here if that would overwrite someone else or leave a second entry.
+function checkIdentity(p, d, judges) {
+  const same = (a, b) =>
+    !!a?.trim() && a.trim().toLowerCase() === (b || "").trim().toLowerCase();
+  const refuse = (field, text) => {
+    throw Object.assign(new Error(text), { field });
+  };
+  // The public form has no list of people. The server checks those entries.
+  const others = (judges ? e.judges : e.people)?.filter((x) => x.id !== p.id);
+  if (!others) return;
+  const email = others.find((x) => same(d.email, x.email));
+  if (email)
+    refuse(
+      "email",
+      `${email.name} already uses this email address. Edit that entry instead, or enter a different address.`,
+    );
+  const student = !judges && others.find((x) => same(d.student, x.student));
+  if (student)
+    refuse(
+      "student",
+      `${student.name} already has this student ID. Edit that entry instead, or enter a different ID.`,
+    );
+  if (!p.id || same(d.email, p.email)) return;
+  if (judges)
+    refuse(
+      "email",
+      `A judge’s email address cannot be changed yet. Keep ${p.email} to save your other changes.`,
+    );
+  if (!same(d.student, p.student))
+    refuse(
+      "email",
+      `To change this address, first save a student ID for ${p.name} with the old address, ${p.email}. Then change the address.`,
+    );
+}
 function Registration({ p = {}, judges = false }) {
   const [mode, set] = useState(p.mode || (e.size === 1 ? "Solo" : "Pair me")),
     [done, finish] = useState(false);
@@ -1680,6 +1719,7 @@ function Registration({ p = {}, judges = false }) {
       submit={p.id ? "Save changes" : judges ? "Add judge" : "Register"}
       cancel={e.role !== "Registration"}
       onSave={async (d) => {
+        checkIdentity(p, d, judges);
         if (
           await run({
             op: judges ? "judge" : "register",
@@ -2747,44 +2787,64 @@ function CalendarView() {
 }
 
 const roomCount = (n) => n + (n === 1 ? " connected room" : " connected rooms");
-function Announcement({ text, reach, where, sent }) {
-  const done = useRef([]);
+function Announcement({ text, reach, job, where, sent }) {
   const [error, fail] = useState(""),
-    [sending, setSending] = useState(false);
+    [, redraw] = useState(0),
+    open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    // Rooms come and go while this is open, so keep the count true.
+    const timer = setInterval(() => redraw((n) => n + 1), 1000);
+    return () => {
+      open.current = false;
+      clearInterval(timer);
+    };
+  }, []);
+  // The job outlives this dialog, so closing and reopening it cannot repeat
+  // the text in rooms that had it, or send twice at once.
+  const { done, sending } = job.current;
+  const left = reach.current.filter((id) => !done.includes(id));
   async function send() {
-    if (sending) return;
-    // A retry after a failure must not repeat the text in rooms that had it.
-    const left = reach.current.filter((id) => !done.current.includes(id));
-    if (!left.length && !done.current.length)
+    const now = job.current;
+    if (now.sending) return;
+    if (!left.length && !done.length)
       return fail("No rooms are connected now, so nothing was sent.");
-    setSending(true);
+    now.sending = true;
+    fail("");
     try {
       for (let i = 0; i < left.length; i += 40) {
         const ids = left.slice(i, i + 40);
         await request({ ids, action: "broadcast", text }, "/api/operations");
-        done.current.push(...ids);
+        now.done.push(...ids);
       }
       sent();
-      close();
-      toast("Announcement sent to " + roomCount(done.current.length));
+      job.current = { done: [] };
+      if (open.current) close();
+      toast("Announcement sent to " + roomCount(now.done.length));
     } catch (err) {
-      fail(
+      const reason =
         err.message +
-          (done.current.length
-            ? ` It reached ${roomCount(done.current.length)}. Send again to reach the rest.`
-            : " Nothing was sent."),
-      );
-      setSending(false);
+        (now.done.length
+          ? ` It reached ${roomCount(now.done.length)}. Send again to reach the rest.`
+          : " Nothing was sent.");
+      now.sending = false;
+      if (open.current) fail(reason);
+      else toast("Announcement: " + reason);
     }
   }
   return (
     <Form submit={sending ? "Sending…" : "Send now"} onSave={send}>
       <blockquote>{text}</blockquote>
       <small>
-        {where} · {roomCount(reach.current.length)} at the moment. People who
-        join later will not see it.
+        {where} · {roomCount(left.length)}
+        {done.length ? " still to reach" : " at the moment"}. People who join
+        later will not see it.
       </small>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="problem" role="alert">
+          {error}
+        </p>
+      )}
     </Form>
   );
 }
@@ -2843,14 +2903,19 @@ function Live() {
   // The dialog reads this when sending, because rooms can come and go meanwhile.
   const reach = useRef([]);
   reach.current = connected.map((m) => m.id);
+  const job = useRef({ done: [] });
   function announce() {
+    // Different words are a new announcement, so every room should get them.
+    if (!job.current.sending && job.current.text !== text)
+      job.current = { text, done: [] };
     show(
       "Send this announcement?",
       <Announcement
-        text={text}
+        text={job.current.text}
         reach={reach}
+        job={job}
         where={filter ? slotNames()[filter] : "All slots"}
-        sent={() => write("")}
+        sent={() => write((now) => (now === job.current.text ? "" : now))}
       />,
     );
   }
@@ -2942,8 +3007,10 @@ function Live() {
             </h2>
             <span role="status" className="sr-only">
               {trouble
+                .slice(0, 5)
                 .map((m) => roomName(m) + ", " + reasons[m.id])
                 .join(". ")}
+              {trouble.length > 5 && `. And ${trouble.length - 5} more`}
             </span>
             {!!trouble.length && (
               <ul>
@@ -3880,6 +3947,7 @@ function Integrations() {
 }
 function Config() {
   const [changed, setChanged] = useState(false);
+  const edits = useRef(0);
   const mark = (value) => {
     unsaved = value;
     setChanged(value);
@@ -3929,8 +3997,12 @@ function Config() {
         )}
       <Form
         className={changed ? "changed" : ""}
-        onInput={() => mark(true)}
+        onInput={() => {
+          edits.current++;
+          mark(true);
+        }}
         onSave={async (d) => {
+          const before = edits.current;
           const saved = await run({
             op: "settings",
             ...d,
@@ -3938,7 +4010,7 @@ function Config() {
             panel: +d.panel,
             seeds: +d.seeds,
           });
-          if (saved) mark(false);
+          if (saved && before === edits.current) mark(false);
         }}
         cancel={false}
         submit="Save settings"

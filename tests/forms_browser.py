@@ -1,0 +1,140 @@
+"""Browser checks that searches, forms and people’s details are not lost."""
+
+from flows import click, flows, state, visit
+
+with flows() as (start, link):
+    # Working through a search survives messages, dialogs and theme changes.
+    page = start()
+    for name, find, total in [
+        ("registration", "Campbell", 64),
+        ("judges", "Zhang", 12),
+    ]:
+        visit(page, name)
+        search = page.get_by_role("searchbox")
+        search.fill(find)
+        rows = page.locator("tbody tr").count()
+        assert 0 < rows < total
+        page.get_by_text(f"{rows} of {total}").wait_for()
+        page.locator("tbody").get_by_role("button", name="Edit").last.click()
+        click(page, "Cancel")
+        click(page, "Dark mode")
+        click(page, "Light mode")
+        page.locator("tbody").get_by_role(
+            "button", name="Copy private access link"
+        ).last.click()
+        page.get_by_label("Close").or_(page.locator(".toast")).first.wait_for()
+        assert search.input_value() == find
+        assert page.locator("tbody tr").count() == rows
+        page.keyboard.press("Escape")
+        search.fill("nobody at all")
+        click(page, "Clear search")
+        assert page.locator("tbody tr").count() == total
+    print("Search kept OK")
+
+    # Settings ask before unsaved changes are lost, and Save stays in view.
+    page = start(390, 844)
+    visit(page, "results")
+    click(page, "Toggle sidebar")
+    page.locator("nav button", has_text="Settings").click()
+    welcome = page.locator('[name="welcome"]')
+    welcome.fill("Hello all")
+    page.get_by_text("You have unsaved changes").wait_for()
+    save = page.get_by_role("button", name="Save settings")
+    assert save.bounding_box()["y"] < 844
+    # The bar that holds Save must not cover the field being edited.
+    box = welcome.bounding_box()
+    bar = page.locator("form.changed > footer").bounding_box()
+    assert box["y"] + box["height"] <= bar["y"]
+    page.go_back()
+    page.get_by_text("Leave without saving?").wait_for()
+    click(page, "Keep editing")
+    assert welcome.input_value() == "Hello all" and "page=settings" in page.url
+    page.evaluate("scrollTo(0, 0)")
+    click(page, "Toggle sidebar")
+    page.locator("nav button", has_text="Teams").click()
+    click(page, "Keep editing")
+    # The menu gets out of the way of the form.
+    page.locator("nav").wait_for(state="hidden")
+    save.click()
+    page.get_by_text("You have unsaved changes").wait_for(state="hidden")
+    assert state(page)["welcome"] == "Hello all"
+    welcome.fill("Not wanted")
+    page.evaluate("scrollTo(0, 0)")
+    click(page, "Toggle sidebar")
+    page.locator("nav button", has_text="Teams").click()
+    click(page, "Leave without saving")
+    page.get_by_role("heading", name="Teams", exact=True).wait_for()
+    page.go_back()
+    page.get_by_role("heading", name="Settings", exact=True).wait_for()
+    assert welcome.input_value() == "Hello all"
+    print("Unsaved settings OK")
+
+    # A refused form keeps its message beside the field until it is corrected.
+    page = start(390, 844)
+    data = state(page)
+    form = link(page, data["public"])
+    form.locator('[name="name"]').fill("New Person")
+    form.locator('[name="email"]').fill(data["people"][0]["email"])
+    form.locator('[name="uni"]').fill("Leeds")
+    form.locator("fieldset input").first.check()
+    click(form, "Register")
+    message = form.locator("label", has_text="Already registered.")
+    message.wait_for()
+    email = form.locator('[name="email"]')
+    assert email.evaluate("el => el === document.activeElement")
+    assert email.get_attribute("aria-invalid") == "true"
+    assert form.locator('[name="uni"]').input_value() == "Leeds"
+    assert not form.locator(".toast").count()
+    form.wait_for_timeout(5000)
+    assert message.is_visible()
+    email.fill("new.person@example.com")
+    message.wait_for(state="hidden")
+    # An error about no single field stays above the button.
+    visit(page, "draw-schedule")
+    click(page, "Generate draw")
+    page.locator("dialog").get_by_role("button", name="Generate draw").click()
+    page.get_by_role("alert").get_by_text("Round already drawn").wait_for()
+    print("Form errors OK")
+
+    # Nobody is overwritten or copied by reusing or changing an email address.
+    page = start()
+    visit(page, "registration")
+    before = state(page)["people"]
+    ann, ben = before[0], before[1]
+    form = page.locator("dialog")
+
+    def edit(person, **fields):
+        search = page.get_by_role("searchbox")
+        search.fill(person["email"])
+        page.locator("tbody").get_by_role("button", name="Edit").first.click()
+        for key, value in fields.items():
+            form.locator(f'[name="{key}"]').fill(value)
+        click(page, "Save changes")
+
+    click(page, "Add competitor")
+    form.locator('[name="name"]').fill("Someone Else")
+    form.locator('[name="email"]').fill(ann["email"].upper())
+    form.locator('[name="uni"]').fill("Leeds")
+    form.get_by_role("button", name="Register").click()
+    form.get_by_text(ann["name"] + " already uses this email address").wait_for()
+    assert form.locator('[name="email"]').get_attribute("aria-invalid") == "true"
+    form.locator('[name="email"]').fill("someone.else@example.com")
+    form.get_by_role("button", name="Register").click()
+    form.wait_for(state="hidden")
+    added = next(p for p in state(page)["people"] if p["name"] == "Someone Else")
+    edit(added, email="corrected@example.com")
+    form.get_by_text("first save a student ID for Someone Else").wait_for()
+    # The advice in that message works, and leaves one entry.
+    form.locator('[name="email"]').fill(added["email"])
+    form.locator('[name="student"]').fill("S-100")
+    click(page, "Save changes")
+    form.wait_for(state="hidden")
+    edit(added, email="corrected@example.com")
+    form.wait_for(state="hidden")
+    after = state(page)["people"]
+    assert len(after) == len(before) + 1
+    assert [p["email"] for p in after if p["name"] == "Someone Else"] == [
+        "corrected@example.com"
+    ]
+    assert [p for p in after if p["id"] in (ann["id"], ben["id"])] == [ann, ben]
+    print("People kept apart OK")

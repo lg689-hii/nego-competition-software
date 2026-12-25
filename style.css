@@ -1035,6 +1035,7 @@ footer {
   gap: 16px;
   color: var(--muted);
   padding: 42px 12px;
+  overflow-wrap: anywhere;
 }
 .portal {
   max-width: 760px;
