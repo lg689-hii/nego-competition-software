@@ -333,7 +333,7 @@ function Scroll({ label, children }) {
 // how a column appears there: "wide" takes a full line, "fill" shares a line,
 // "plain" needs no label, "end" holds actions. Other columns show their label.
 // Explicit roles keep the table meaning when CSS changes the display type.
-function table(cols, rows, phone = {}) {
+function table(cols, rows, phone = {}, empty = "No entries yet") {
   const kind = (i) =>
     phone[i] ||
     (i === 0 ? "wide" : ["", "Actions"].includes(cols[i]) ? "end" : "label");
@@ -368,7 +368,7 @@ function table(cols, rows, phone = {}) {
       </table>
     </Scroll>
   ) : (
-    <Empty>No entries yet</Empty>
+    <Empty>{empty}</Empty>
   );
 }
 function Page({ title, actions, children }) {
@@ -915,9 +915,9 @@ function App() {
   }
   const screens = {
     Overview: Overview,
-    Registration: () => <People />,
+    Registration: People,
     Teams: Teams,
-    Judges: () => <People judges />,
+    Judges: JudgePeople,
     "Draw & schedule": Draw,
     Briefs: Briefs,
     "Live control": Live,
@@ -1835,11 +1835,18 @@ function People({ judges = false }) {
     >
       <div className="toolbar">
         <input
+          type="search"
+          aria-label="Search by name, institution or email"
           placeholder="Search by name, institution or email"
           value={q}
           onChange={(ev) => set(ev.target.value)}
         />
-        <small>{rows.length} records</small>
+        <small role="status">
+          {q
+            ? rows.length + " of " + (judges ? e.judges : e.people).length
+            : rows.length}{" "}
+          {judges ? "judges" : "competitors"}
+        </small>
       </div>
       {table(
         [
@@ -1898,9 +1905,25 @@ function People({ judges = false }) {
           ),
         ]),
         { 1: "plain", 2: "plain", 3: "plain" },
+        q ? (
+          <>
+            <p>
+              No {judges ? "judge" : "competitor"} matches “{q}”.
+            </p>
+            <Btn onClick={() => set("")}>Clear search</Btn>
+          </>
+        ) : judges ? (
+          "No judges yet. Add the first one above."
+        ) : (
+          "No competitors yet. Share the registration link or add someone above."
+        ),
       )}
     </Page>
   );
+}
+// A named component keeps its search text when the app shows a message.
+function JudgePeople() {
+  return <People judges />;
 }
 function withdraw(p) {
   if (admin())

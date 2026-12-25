@@ -117,5 +117,33 @@ with sync_playwright() as pw:
     assert [(x["action"], x["ids"]) for x in sent] == [("resolve", [ids[14]])]
     print("Rooms needing attention OK")
 
+    # Working through a search survives messages, dialogs and theme changes.
+    page = start()
+    for name, find, total in [
+        ("registration", "Campbell", 64),
+        ("judges", "Zhang", 12),
+    ]:
+        visit(page, name)
+        search = page.get_by_role("searchbox")
+        search.fill(find)
+        rows = page.locator("tbody tr").count()
+        assert 0 < rows < total
+        page.get_by_text(f"{rows} of {total}").wait_for()
+        page.locator("tbody").get_by_role("button", name="Edit").last.click()
+        click(page, "Cancel")
+        click(page, "Dark mode")
+        click(page, "Light mode")
+        page.locator("tbody").get_by_role(
+            "button", name="Copy private access link"
+        ).last.click()
+        page.get_by_label("Close").or_(page.locator(".toast")).first.wait_for()
+        assert search.input_value() == find
+        assert page.locator("tbody tr").count() == rows
+        page.keyboard.press("Escape")
+        search.fill("nobody at all")
+        click(page, "Clear search")
+        assert page.locator("tbody tr").count() == total
+    print("Search kept OK")
+
     assert not errors, errors
     browser.close()

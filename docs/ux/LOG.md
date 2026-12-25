@@ -139,3 +139,19 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Review of cycle 5:** a reviewer found that long names clipped the confirm button on a phone, that rounds with no draw were not mentioned before publishing, that the warning ignored dark mode and that withdrawing was not announced. All were fixed here.
 
 **Still uncertain:** simulated room states were used, not a real event with many rooms.
+
+## Cycle 8 · 25 December 2026 · Searching for a person survives the next step
+
+**Problem and severity:** 3. An organiser who searched Registration or Judges lost the search each time a message appeared, a dialog closed or the theme changed. Copying links for 16 people from one university meant searching 16 times. A search with no match said "No entries yet", as if nobody had registered.
+
+**Evidence before:** searching "Campbell" showed 16 of 64 rows. After copying one link the box was empty and all 64 rows were back.
+
+**Guidance used:** [NN/g heuristics 3, 7 and 9](https://www.nngroup.com/articles/ten-usability-heuristics/) (control, efficiency, recovery).
+
+**Change:** the cause was that these two screens were rebuilt from scratch on every update. They now keep their state. The count reads "16 of 64 competitors", and an empty search names the text and offers "Clear search".
+
+**Alternatives rejected:** saving the search in the address, because it would put people's names in shared links and browser history.
+
+**Evidence after:** `tests/flows_browser.py` repeats the search through a dialog, a theme change and a copied link on both screens.
+
+**Still uncertain:** nothing further known.
