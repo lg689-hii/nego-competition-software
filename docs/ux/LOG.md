@@ -6,22 +6,16 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 
 | Severity | Problem | Evidence |
 |---|---|---|
-| 2 | Optional registration fields are not marked | Registration form |
-| 2 | A reload clears a part-filled registration form | Performed at 390 px |
 | 2 | "Save as template" replaces the message being written | It now warns first, but the message cannot be kept and saved in one step |
 | 2 | After signing out, Back shows an owner sign-in message with no form | Found in review |
 | 2 | "Open competition pack" in the meeting room takes the owner to the marketplace | Source: the link has no workspace address |
 | 1 | Navigation items are buttons, so a screen cannot be opened in a new tab from the sidebar | Source |
-| 2 | A society's custom accent colour can make buttons and links unreadable | `#ffd400` gives 1.43:1 on Create. See the question below |
-| 2 | Input borders are faint | 1.34:1 in light mode, 1.65 to 1.89:1 in dark mode |
 | 1 | Communications and Registration scroll sideways slightly at 320 px | 35 px and 4 px, found in review |
-| 1 | In dark mode, calendar days outside the month look the same as days in it | Found in review |
 | 1 | Font sizes drift, with many under 12 px | 22 pixel sizes across the stylesheets |
 
 ### Questions for the owner
 
 - May the server edit people by their ID? It matches them by email, so a corrected address cannot be saved safely for judges, or for competitors without a student ID. This adds a field to the registration API, updates the stored address that partners name each other by, and needs an update on the VM. Cycle 11 blocks the harmful cases for organisers until then. Helpers can still replace an entry, because they cannot see addresses and only get a warning.
-- Should Negotiate! reject a brand accent that is too pale for white button text, or keep the colour and switch to dark text? Rejecting is simpler but changes what the settings API accepts.
 
 ## Cycle 1 · 24 December 2026 · Unsent scores are no longer lost
 
@@ -290,3 +284,19 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Review of cycles 12 and 13:** the reviewer kept both. Besides the blank page, Enter on a tick box could register a student without times, and new announcement text could be confused with one still being sent. Both are fixed.
 
 **Still uncertain:** faults are not reported to anyone. Error reporting would be a form of analytics, so it needs the owner's decision.
+
+## Cycle 17 · 25 December 2026 · Any brand colour stays readable
+
+**Problem and severity:** 2. A pale brand colour made white button labels and coloured links unreadable. `#ffd400` gave 1.43:1 where text needs 4.5:1. Field edges were faint in both themes, so it was hard to see where to type.
+
+**Evidence before:** 1.34:1 for field edges in light mode and 1.65 to 1.89:1 in dark mode, where 3:1 is needed. The dark competition picture had a hard rectangular edge.
+
+**Guidance used:** WCAG 2.2 [1.4.3 Contrast](https://www.w3.org/WAI/WCAG22/quickref/) and [1.4.11 Non-text Contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html).
+
+**Change:** `accent.js` keeps the organiser's colour and works out a readable label, link, edge and hover shade for each theme. Field edges are now 3.4:1 in light mode and 3.6:1 in dark mode. Dark calendar days outside the month look different, and the picture fades into the page.
+
+**Alternatives rejected:** refusing pale colours, because it would change what the settings API accepts and take away a society's own colour. This settles the earlier question for the owner.
+
+**Evidence after:** `tests/accent.test.js` checks twelve colours, from white to black. It caught a first version that failed for mid-greys. `tests/forms_browser.py` measures the field edges.
+
+**Still uncertain:** the meeting room and the public marketplace keep their own colours and were not changed.

@@ -54,6 +54,7 @@ import "@fontsource-variable/inter";
 import "./style.css";
 import Marketplace from "./Marketplace";
 import { scoreDraft } from "./drafts";
+import { accentShades } from "./accent.js";
 const params = new URLSearchParams(location.search);
 const isMarket =
   !location.hash &&
@@ -817,10 +818,8 @@ function App() {
   };
   reload = async () => {
     const result = await request();
-    document.documentElement.style.setProperty(
-      "--purple",
-      result.accent || "#6b4be5",
-    );
+    for (const [name, value] of Object.entries(accentShades(result.accent)))
+      document.documentElement.style.setProperty(name, value);
     const seen = localStorage.getItem(
       "notifications." + result.id + "." + result.who,
     );

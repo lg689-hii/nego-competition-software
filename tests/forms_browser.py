@@ -216,3 +216,28 @@ with flows() as (start, link):
         visit(page, name)
         page.get_by_text(text).wait_for()
     print("Empty screens OK")
+
+    # Field edges stand out from the page in both themes. Axe does not check it.
+    page = start()
+    for theme in ["light", "dark"]:
+        page.evaluate("(x) => (localStorage.theme = x)", theme)
+        visit(page, "registration")
+        click(page, "Add competitor")
+        page.locator("dialog input").first.wait_for()
+        ratio = page.evaluate(
+            """() => {
+              const field = document.querySelectorAll("dialog input")[1];
+              const light = (rgb) => {
+                const [r, g, b] = rgb.match(/[\d.]+/g).map((x) =>
+                  x / 255 <= 0.04045 ? x / 255 / 12.92
+                    : ((x / 255 + 0.055) / 1.055) ** 2.4);
+                return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+              };
+              const style = getComputedStyle(field);
+              const edge = light(style.borderTopColor);
+              const inside = light(style.backgroundColor);
+              return Math.max(edge, inside) / Math.min(edge, inside);
+            }"""
+        )
+        assert ratio >= 3, (theme, ratio)
+    print("Field edges OK")
