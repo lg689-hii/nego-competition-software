@@ -834,6 +834,23 @@ p.problem {
   gap: 6px;
   padding-left: 22px;
 }
+.offline {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 3.2%;
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+.offline .btn {
+  color: inherit;
+  background: transparent;
+  border-color: currentcolor;
+}
 .nowrap {
   white-space: nowrap;
 }

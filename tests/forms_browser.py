@@ -181,3 +181,38 @@ with flows() as (start, link):
     form.locator('[name="name"]').wait_for()
     assert asked == ["beforeunload"]
     print("Registration OK")
+
+    # A lost connection is explained and can be retried, not taken for a
+    # sign-in problem.
+    page = start(390, 844)
+    page.context.set_offline(True)
+    page.get_by_text("No connection. These details are from").wait_for()
+    page.context.set_offline(False)
+    page.get_by_text("No connection.").wait_for(state="hidden")
+    page.route("**/api/state", lambda route: route.abort())
+    page.reload()
+    page.get_by_role("alert").get_by_text("Could not reach Negotiate!").wait_for()
+    assert not page.get_by_label("Workspace owner key").count()
+    page.unroute("**/api/state")
+    click(page, "Try again")
+    page.locator(".hero").wait_for()
+    print("Connection OK")
+
+    # Empty screens say why they are empty and what fills them.
+    data = {
+        **state(page),
+        **{k: [] for k in ["people", "matches", "briefs", "drafts", "activity"]},
+    }
+    page.route("**/api/state", lambda route: route.fulfill(json=data))
+    for name, text in [
+        ("registration", "No competitors yet."),
+        ("teams", "No teams yet."),
+        ("briefs", "No briefs yet."),
+        ("live-control", "No matches yet."),
+        ("scoring", "No matches yet."),
+        ("communications", "No drafts to check."),
+        ("activity", "No activity yet."),
+    ]:
+        visit(page, name)
+        page.get_by_text(text).wait_for()
+    print("Empty screens OK")

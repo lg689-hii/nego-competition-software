@@ -762,7 +762,11 @@ function App() {
     [note, setNote] = useState(""),
     [busy, setBusy] = useState(false),
     [fold, setFold] = useState(false),
-    [err, setErr] = useState("");
+    [err, setErr] = useState(""),
+    // No answer, or a fault on our side, so trying again may work.
+    [passing, setPassing] = useState(false),
+    [offline, setOffline] = useState(false);
+  const loaded = useRef();
   e = data;
   close = () => setModal(null);
   show = (title, body, wide = false) => {
@@ -798,6 +802,28 @@ function App() {
     );
     setReadAlerts(seen ? seen.split(",").map(Number) : []);
     setData(result);
+    loaded.current = new Date();
+    setOffline(false);
+  };
+  // Quietly fetch the latest details, and say so if they stop arriving.
+  const refresh = () =>
+    reload().catch(
+      (err) => (!err.status || err.status >= 500) && setOffline(true),
+    );
+  const openWorkspace = () => {
+    setErr("");
+    return reload()
+      .then(() => {
+        if (location.search === "?billing=success" && !location.hash) {
+          history.replaceState(null, "", pageUrl("Billing"));
+          address = location.href;
+          run({ op: "refreshBilling" });
+        }
+      })
+      .catch((err) => {
+        setPassing(!err.status || err.status >= 500);
+        setErr(err.message);
+      });
   };
   run = async (d, done) => {
     if (busy) return;
@@ -863,15 +889,7 @@ function App() {
       if (ev.persisted) location.reload();
     };
     window.addEventListener("pageshow", onPage);
-    reload()
-      .then(() => {
-        if (location.search === "?billing=success" && !location.hash) {
-          history.replaceState(null, "", pageUrl("Billing"));
-          address = location.href;
-          run({ op: "refreshBilling" });
-        }
-      })
-      .catch((err) => setErr(err.message));
+    openWorkspace();
     window.onhashchange = () => location.reload();
     function keys(ev) {
       const open = document.querySelector("dialog.modal[open]");
@@ -911,7 +929,14 @@ function App() {
     window.addEventListener("keydown", keys);
     window.addEventListener("popstate", onBack);
     window.addEventListener("beforeunload", onLeave);
+    // Before the workspace has opened, the opening screen says what is wrong.
+    const onOffline = () => loaded.current && setOffline(true);
+    const onOnline = () => (loaded.current ? refresh() : openWorkspace());
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
     return () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
       window.removeEventListener("beforeunload", onLeave);
       window.removeEventListener("popstate", onBack);
       window.removeEventListener("keydown", keys);
@@ -926,7 +951,7 @@ function App() {
       !["Live control", "Scoring", "Activity"].includes(page)
     )
       return;
-    const t = setInterval(() => reload().catch(() => {}), 15000);
+    const t = setInterval(refresh, 15000);
     return () => clearInterval(t);
   }, [page, modal, busy, data]);
   const staff = data && (admin() || e.role === "Helper");
@@ -956,8 +981,22 @@ function App() {
     return (
       <div className="loading">
         <Brand />
-        {err ? <p role="alert">{err}</p> : "Opening workspace…"}
-        {err && !location.hash && !params.has("workspace") && (
+        {err ? (
+          <p role="alert">
+            {err}
+            {!passing &&
+              location.hash &&
+              " Ask the organiser to send you a new one."}
+          </p>
+        ) : (
+          <p role="status">Opening workspace…</p>
+        )}
+        {err && passing && (
+          <Btn primary onClick={openWorkspace}>
+            Try again
+          </Btn>
+        )}
+        {err && !passing && !location.hash && !params.has("workspace") && (
           <Form
             submit="Sign in"
             cancel={false}
@@ -976,7 +1015,7 @@ function App() {
             />
           </Form>
         )}
-        {err && (
+        {err && !passing && (
           <Btn
             onClick={() => {
               localStorage.removeItem("event");
@@ -1092,6 +1131,23 @@ function App() {
         </div>
       )}
     </>
+  );
+  const connection = (
+    <div role="status" className={offline ? "offline" : ""}>
+      {offline && (
+        <>
+          <span>
+            No connection. These details are from{" "}
+            {loaded.current.toLocaleTimeString("en-GB", {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+            .
+          </span>
+          <Btn onClick={refresh}>Try again</Btn>
+        </>
+      )}
+    </div>
   );
   return (
     <>
@@ -1232,6 +1288,7 @@ function App() {
                 Create
               </Btn>
             </header>
+            {connection}
             <main>
               <Screen />
             </main>
@@ -1239,6 +1296,7 @@ function App() {
         </div>
       ) : (
         <div className="portal">
+          {connection}
           <div className="section">
             <a
               href="/"
@@ -2268,6 +2326,7 @@ function Teams() {
           ];
         }),
         { 1: "plain", 3: "plain" },
+        "No teams yet. Teams appear here as competitors register.",
       )}
     </Page>
   );
@@ -2576,6 +2635,7 @@ function Draw() {
                       ["Room", "Venue", "Capacity"],
                       e.rooms.map((r) => [r.name, r.venue, r.capacity]),
                       { 1: "plain" },
+                      "No physical rooms yet. Add the first one below.",
                     )}
                     <Form
                       submit="Add room"
@@ -3208,6 +3268,9 @@ function Live() {
               ];
             }),
             { 1: "wide", 2: "plain", 3: "plain" },
+            filter
+              ? "No matches at this time."
+              : "No matches yet. Generate a draw in Draw & schedule to create their rooms.",
           )}
         </>
       )}
@@ -3402,7 +3465,7 @@ function brief() {
     </Form>,
   );
 }
-function files(rows) {
+function files(rows, none = "No briefs to download yet.") {
   return table(
     ["File", "Round", "Audience", "Release", ""],
     rows.map((b) => [
@@ -3417,6 +3480,7 @@ function files(rows) {
       />,
     ]),
     { 1: "wide" },
+    none,
   );
 }
 function Briefs() {
@@ -3433,7 +3497,10 @@ function Briefs() {
         Competitors can access general material and their assigned side only.
         Judges receive all released material for their rounds.
       </p>
-      {files(e.briefs)}
+      {files(
+        e.briefs,
+        "No briefs yet. Upload one, then choose who can see it and when.",
+      )}
     </Page>
   );
 }
@@ -3737,6 +3804,9 @@ function Scoring() {
           ),
         ]),
         { 1: "plain", 2: "plain" },
+        missing
+          ? "No scores are missing."
+          : "No matches yet. Generate a draw in Draw & schedule first.",
       )}
     </Page>
   );
@@ -3827,6 +3897,7 @@ function Results() {
           <b>{t.points}</b>,
         ]),
         { 0: "plain", 1: "fill" },
+        "No results yet. Teams are ranked here once judges submit scores.",
       )}
     </Page>
   );
@@ -3988,6 +4059,9 @@ function Communications() {
           <Btn onClick={() => preview([m])}>Preview</Btn>,
         ]),
         { 0: "plain", 1: "fill", 2: "wide", 3: "plain" },
+        sent
+          ? "Nothing sent yet."
+          : "No drafts to check. Registrations, draws and match changes add emails here.",
       )}
     </Page>
   );
@@ -3999,6 +4073,7 @@ function History() {
         ["Date", "Activity"],
         e.activity.map((a) => [a.time.replace("T", " "), a.text]),
         { 0: "plain", 1: "wide" },
+        "No activity yet.",
       )}
     </Page>
   );

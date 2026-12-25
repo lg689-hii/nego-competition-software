@@ -240,3 +240,19 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Review of cycles 10 and 11:** the reviewer kept both and rated two gaps 4. The check for a used address relied on a list that could be out of date, so it now asks the server first. Helpers cannot see addresses, so no browser check can protect them. Their form now warns them, and the full fix is in the questions for the owner. A broadcast could still be repeated by reopening the check during a slow send. The advice for people who already have a match led nowhere. Both are fixed.
 
 **Still uncertain:** whether a drag should ask before it changes judges.
+
+## Cycle 14 · 25 December 2026 · A lost connection looks like a lost connection
+
+**Problem and severity:** 3. With no connection, opening a workspace showed a form asking for the "Workspace owner key" and no way to retry. An organiser on venue Wi-Fi could think their access had been removed. Pages already open went stale without saying so. Empty tables all said "No entries yet", which did not explain what fills them.
+
+**Evidence before:** blocked the connection and reloaded. The page showed the reason, the key form and "Explore competitions", which also forgets the open event.
+
+**Guidance used:** [NN/g heuristics 1 and 9](https://www.nngroup.com/articles/ten-usability-heuristics/) (visibility of status, recovery).
+
+**Change:** a connection or server fault offers only "Try again" and reopens by itself when the connection returns. An open page says "No connection. These details are from 14:05". An expired link suggests asking the organiser for a new one. Nine empty tables say why they are empty and what to do next.
+
+**Alternatives rejected:** full offline use, because stored briefs would be readable by the next person on a shared computer.
+
+**Evidence after:** `tests/forms_browser.py` cuts the connection, restores it and visits seven empty screens.
+
+**Still uncertain:** a connection that is slow but not lost is only noticed when a request fails.
