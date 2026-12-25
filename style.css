@@ -851,6 +851,18 @@ p.problem {
   background: transparent;
   border-color: currentcolor;
 }
+.modal h4 {
+  margin: 14px 0 6px;
+  padding: 0;
+}
+.portal .section h2 {
+  margin: 0;
+}
+@media (pointer: coarse) {
+  .mouse {
+    display: none;
+  }
+}
 .nowrap {
   white-space: nowrap;
 }

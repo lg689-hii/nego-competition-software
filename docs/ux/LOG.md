@@ -256,3 +256,19 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Evidence after:** `tests/forms_browser.py` cuts the connection, restores it and visits seven empty screens.
 
 **Still uncertain:** a connection that is slow but not lost is only noticed when a request fails.
+
+## Cycle 15 · 25 December 2026 · Personal pages start with the next match
+
+**Problem and severity:** 2. A competitor's page put "Withdraw" above their matches and never said which side they were on. Times had no time zone. A judge saw two equally strong buttons on every match, whether or not it had been played. The organiser's match window had seven buttons in one group, two of them primary. Published results gave personal pages two main headings.
+
+**Evidence before:** screenshots at 390 px of a competitor's page, a judge's page and the match window.
+
+**Guidance used:** [NN/g heuristics 6 and 8](https://www.nngroup.com/articles/ten-usability-heuristics/) (recognition, minimalist design) and [W3C heading guidance](https://www.w3.org/WAI/tutorials/page-structure/headings/).
+
+**Change:** matches come first, with the time zone, the side and labelled judges. Briefs and results follow. Changing availability, solo options and withdrawing sit at the end under "Your details". A judge's main button is "Join meeting" before a match and "Score sheet" after it. The match window groups its actions into the match, its status and telling people. The hint about dragging is hidden on touch screens.
+
+**Alternatives rejected:** hiding "Withdraw" in a menu, because someone who needs it should still find it.
+
+**Evidence after:** `tests/flows_browser.py` checks the order, the side and the judge's main button before and after a match.
+
+**Still uncertain:** whether judges look for the score sheet before the match ends.

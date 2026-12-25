@@ -474,10 +474,12 @@ function table(cols, rows, phone = {}, empty = "No entries yet") {
   );
 }
 function Page({ title, actions, children }) {
+  // A personal page already has the competition's name as its main heading.
+  const Title = admin() || e.role === "Helper" ? "h1" : "h2";
   return (
     <>
       <div className="section">
-        <h1>{title}</h1>
+        <Title>{title}</Title>
         <div className="actions">{actions}</div>
       </div>
       {children}
@@ -1321,6 +1323,7 @@ function App() {
             </small>
           </div>
           <p>
+            {e.me && <b>{e.me.name} · </b>}
             {e.org} · {e.role}
           </p>
           {e.role === "Registration" && (
@@ -2347,7 +2350,7 @@ function newSlot(existing) {
     edit ? "Update slot" : "Add slot",
   );
 }
-function Join({ m }) {
+function Join({ m, primary = true }) {
   if (
     e.role === "Helper" ||
     (["Done", "Scored"].includes(m.status) && !m.meetingActive)
@@ -2355,7 +2358,7 @@ function Join({ m }) {
     return null;
   return (
     <a
-      className="btn primary"
+      className={"btn" + (primary ? " primary" : "")}
       onClick={() => (sessionStorage.joined = m.id)}
       href={
         "/?meeting=" +
@@ -2519,7 +2522,6 @@ function matchInfo(m) {
         <Join m={m} />
         {admin() && !Object.keys(m.sheets).length && (
           <Btn
-            primary
             onClick={async () =>
               show(
                 "Move or edit match",
@@ -2533,8 +2535,13 @@ function matchInfo(m) {
             Edit match
           </Btn>
         )}
-        {!Object.keys(m.sheets || {}).length &&
-          ["Scheduled", "Live", "Done"]
+      </div>
+      <h4 id="match-status">Status · {m.status}</h4>
+      {Object.keys(m.sheets || {}).length ? (
+        <p>Scoring has started, so the status can no longer be changed here.</p>
+      ) : (
+        <div className="actions" role="group" aria-labelledby="match-status">
+          {["Scheduled", "Live", "Done"]
             .filter((s) => s !== m.status)
             .map((s) => (
               <Btn
@@ -2544,15 +2551,19 @@ function matchInfo(m) {
                 Mark {s.toLowerCase()}
               </Btn>
             ))}
-        <Btn onClick={() => download("/api/calendar/" + m.id, "match.ics")}>
-          Calendar
-        </Btn>
+        </div>
+      )}
+      <h4 id="match-more">Tell people</h4>
+      <div className="actions" role="group" aria-labelledby="match-more">
         {admin() && (
           <Btn onClick={() => run({ op: "notice", id: m.id })}>
             Draft notice
           </Btn>
         )}
         <Btn onClick={() => incident(m)}>Log incident</Btn>
+        <Btn onClick={() => download("/api/calendar/" + m.id, "match.ics")}>
+          Calendar file
+        </Btn>
       </div>
       {m.incidents.map((t, i) => (
         <p key={i}>{t}</p>
@@ -2699,7 +2710,10 @@ function Draw() {
             <option key={r}>{r}</option>
           ))}
         </select>
-        <small>{e.zone} · Drag a match to another eligible slot</small>
+        <small>
+          {e.zone} · Select a match to change it
+          <span className="mouse">, or drag it to another time</span>
+        </small>
         {admin() && filter && (
           <Btn
             onClick={() =>
@@ -4312,52 +4326,28 @@ function Portal() {
         {e.results && <Results />}
       </>
     );
-  const p = e.me;
+  const p = e.me,
+    judging = e.role === "Judge",
+    over = (m) => ["Done", "Scored"].includes(m.status);
   return (
     <>
-      <h2>{p.name}</h2>
-      {e.role === "Competitor" && e.results && (
-        <Btn
-          icon={Download}
-          onClick={() => download("/api/certificates", "certificate.pdf")}
-        >
-          Certificate
-        </Btn>
-      )}
-      <div className="actions">
-        <Btn
-          onClick={() =>
-            show(
-              "Update availability",
-              <Form
-                onSave={(d) => run({ op: "availability", slots: selected(d) })}
-              >
-                <Availability value={p.slots} />
-              </Form>,
-            )
-          }
-        >
-          Change availability
-        </Btn>
-        {e.role === "Judge" ? (
+      <div className="section">
+        <h2>Your matches</h2>
+        {judging && (
           <Btn disabled={p.checked} onClick={() => run({ op: "checkin" })}>
             {p.checked ? "Checked in" : "Check in"}
           </Btn>
-        ) : (
-          <>
-            <Btn
-              onClick={() =>
-                openForm("Solo participation", "choice", [
-                  ["mode", "Choose if unpaired", ["Pair me", "Solo"]],
-                ])
-              }
-            >
-              Solo options
-            </Btn>
-            <Btn onClick={() => withdraw(p)}>Withdraw</Btn>
-          </>
         )}
       </div>
+      {e.matches.length ? (
+        <p>All times are {e.zone} time.</p>
+      ) : (
+        <p>
+          {p.slots.length
+            ? "You have no matches yet. They appear here once the organiser has made the draw."
+            : "You have no matches yet, and you have not said when you are free. Change your availability below so that you can be given one."}
+        </p>
+      )}
       {e.matches.map((m) => (
         <fieldset key={m.id}>
           <legend>
@@ -4367,10 +4357,21 @@ function Portal() {
             {m.teams.map((k, i) => "ABC"[i] + ": " + m.names[k]).join(" vs ")}
           </h3>
           <p>
-            {m.panel.join(", ")} · <Room room={m.room} />
+            {!judging && m.teams.includes(p.team) && (
+              <>
+                <b>You are side {"ABC"[m.teams.indexOf(p.team)]}</b> ·{" "}
+              </>
+            )}
+            {m.panel.length === 1 ? "Judge" : "Judges"}: {m.panel.join(", ")}
+            {m.room && (
+              <>
+                {" "}
+                · <Room room={m.room} />
+              </>
+            )}
           </p>
           <div className="actions">
-            <Join m={m} />
+            <Join m={m} primary={!judging || !over(m)} />
             {m.hasAgreement && (
               <Btn
                 onClick={async () => {
@@ -4402,14 +4403,18 @@ function Portal() {
                 View terms
               </Btn>
             )}
-            <Btn onClick={() => download("/api/calendar/" + m.id, "match.ics")}>
-              Calendar
-            </Btn>
-            {e.role === "Judge" && (
+            {!over(m) && (
+              <Btn
+                onClick={() => download("/api/calendar/" + m.id, "match.ics")}
+              >
+                Add to calendar
+              </Btn>
+            )}
+            {judging && (
               <>
-                <Btn onClick={() => incident(m)}>Incident</Btn>
+                <Btn onClick={() => incident(m)}>Report a problem</Btn>
                 <Btn
-                  primary
+                  primary={over(m)}
                   disabled={m.submitted}
                   onClick={() => sheet(m, p.id)}
                 >
@@ -4427,15 +4432,69 @@ function Portal() {
           ))}
         </fieldset>
       ))}
-      <h2>Released briefs</h2>
-      {files(e.briefs)}
-      {e.role === "Judge" &&
-        table(
-          ["Part", "Criterion", "Max", "Description"],
-          e.rubric.map((r) => [r.part, r.name, r.max, r.description]),
-          { 0: "plain", 1: "fill", 3: "wide" },
+      {e.results && (
+        <>
+          <Results />
+          {!judging && (
+            <Btn
+              icon={Download}
+              onClick={() => download("/api/certificates", "certificate.pdf")}
+            >
+              Download your certificate
+            </Btn>
+          )}
+        </>
+      )}
+      <h2>Your briefs</h2>
+      {files(
+        e.briefs,
+        "No briefs yet. Each one appears here when the organiser releases it.",
+      )}
+      {judging && (
+        <>
+          <h2>Scoring criteria</h2>
+          {table(
+            ["Part", "Criterion", "Max", "Description"],
+            e.rubric.map((r) => [r.part, r.name, r.max, r.description]),
+            { 0: "plain", 1: "fill", 3: "wide" },
+          )}
+        </>
+      )}
+      <h2>Your details</h2>
+      <p>
+        {p.name}
+        {p.email && " · " + p.email}
+      </p>
+      <div className="actions">
+        <Btn
+          onClick={() =>
+            show(
+              "Update availability",
+              <Form
+                onSave={(d) => run({ op: "availability", slots: selected(d) })}
+              >
+                <Availability value={p.slots} />
+              </Form>,
+            )
+          }
+        >
+          Change availability
+        </Btn>
+        {!judging && (
+          <>
+            <Btn
+              onClick={() =>
+                openForm("Solo participation", "choice", [
+                  ["mode", "Choose if unpaired", ["Pair me", "Solo"]],
+                ])
+              }
+            >
+              Solo options
+            </Btn>
+            <Btn onClick={() => withdraw(p)}>Withdraw</Btn>
+          </>
         )}
-      {e.results && <Results />}
+      </div>
     </>
   );
 }

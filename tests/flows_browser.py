@@ -154,3 +154,29 @@ with flows() as (start, link):
     after = [m for m in state(page)["matches"] if m["id"] == before["id"]][0]
     assert len(after["judges"]) == 1
     print("Judge choice OK")
+
+    # A personal page starts with the matches and says which side you are.
+    page = start(390, 844)
+    data = state(page)
+    match = data["matches"][0]
+    person = [p for p in data["people"] if p["team"] == match["teams"][1]][0]
+    tab = link(page, person["token"])
+    assert tab.locator("h1").count() == 1
+    tab.get_by_text("You are side B").wait_for()
+    card = tab.locator(".portal fieldset").first.bounding_box()
+    away = tab.get_by_role("button", name="Withdraw").bounding_box()
+    assert card["y"] < 420 and away["y"] > card["y"] + card["height"]
+    judge = [j for j in data["judges"] if j["id"] in match["judges"]][0]
+    tab = link(page, judge["token"])
+    first = tab.locator(".portal fieldset").first
+    assert first.locator(".primary").all_inner_texts() == ["Join meeting"]
+    page.evaluate(
+        """(id) => fetch("/api/action", { method: "POST", headers: {
+          "Content-Type": "application/json", "X-Accord": "1" }, body:
+          JSON.stringify({ op: "status", id, status: "Done" }) })""",
+        match["id"],
+    )
+    tab.reload()
+    first.wait_for()
+    assert first.locator(".primary").all_inner_texts() == ["Score sheet"]
+    print("Personal pages OK")
