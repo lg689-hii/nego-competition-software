@@ -110,10 +110,15 @@ a,
   font-weight: 550;
   font-size: 13px;
   text-decoration: none;
+  min-height: 24px;
 }
 a:hover,
 .link:hover {
-  color: #4025b8;
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+a.btn:hover {
+  text-decoration: none;
 }
 aside {
   background: #f8f8fb;
@@ -184,7 +189,7 @@ nav {
 }
 h4 {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.085em;
   font-weight: 650;
@@ -245,7 +250,7 @@ nav button small {
   border-radius: 50%;
   width: 28px;
   height: 28px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   background: #ffded0;
   color: #9b4b30;
@@ -292,6 +297,10 @@ header {
 }
 header b {
   color: #242633;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .spacer {
   flex: 1;
@@ -360,7 +369,7 @@ header .btn {
   border-color: var(--line);
 }
 kbd {
-  font: 11px "Inter Variable";
+  font: 12px "Inter Variable";
   margin-left: auto;
   border: 1px solid var(--line);
   padding: 2px 5px;
@@ -410,7 +419,7 @@ main {
 .tag {
   display: inline-flex;
   align-items: center;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 16px;
   font-weight: 520;
   border-radius: 20px;
@@ -553,8 +562,8 @@ footer {
   color: var(--accent-text);
 }
 .tick {
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
   border: 1.5px solid #c2c3cf;
   color: transparent;
@@ -571,7 +580,7 @@ footer {
 }
 .done .taskTitle {
   text-decoration: line-through;
-  color: #9394a2;
+  color: var(--muted);
 }
 time {
   font-size: 12px;
@@ -637,7 +646,7 @@ time {
   text-align: center;
   border-radius: 9px;
   text-transform: uppercase;
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.04em;
   font-weight: 650;
   gap: 1px;
@@ -1299,6 +1308,8 @@ footer {
   }
   .search {
     width: auto;
+    min-width: 32px;
+    justify-content: center;
     font-size: 0;
     background: none;
     border: 0;
@@ -1362,7 +1373,7 @@ footer {
     border: 0;
   }
   .pill {
-    font-size: 10px;
+    font-size: 12px;
     padding: 2px 8px;
   }
   .stats {
@@ -1401,12 +1412,12 @@ footer {
   }
   .task time {
     width: 57px;
-    font-size: 11px;
+    font-size: 12px;
   }
   .task .avatar {
     height: 24px;
     width: 24px;
-    font-size: 10px;
+    font-size: 12px;
   }
   .two {
     grid-template-columns: 1fr;
@@ -1500,7 +1511,8 @@ input[type="color"] {
 .lanes article button {
   text-align: left;
   font-weight: 570;
-  margin-bottom: 6px;
+  min-height: 24px;
+  margin-bottom: 2px;
 }
 .lanes article button:hover {
   color: var(--accent-text);
@@ -1541,7 +1553,7 @@ input[type="color"] {
   border-radius: 5px;
   background: #eeeaff;
   color: #6443cb;
-  font-size: 11px;
+  font-size: 12px;
   text-align: left;
   padding: 5px;
   line-height: 1.35;

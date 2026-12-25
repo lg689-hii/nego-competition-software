@@ -10,8 +10,6 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 | 2 | After signing out, Back shows an owner sign-in message with no form | Found in review |
 | 2 | "Open competition pack" in the meeting room takes the owner to the marketplace | Source: the link has no workspace address |
 | 1 | Navigation items are buttons, so a screen cannot be opened in a new tab from the sidebar | Source |
-| 1 | Communications and Registration scroll sideways slightly at 320 px | 35 px and 4 px, found in review |
-| 1 | Font sizes drift, with many under 12 px | 22 pixel sizes across the stylesheets |
 
 ### Questions for the owner
 
@@ -300,3 +298,21 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Evidence after:** `tests/accent.test.js` checks twelve colours, from white to black. It caught a first version that failed for mid-greys. `tests/forms_browser.py` measures the field edges.
 
 **Still uncertain:** the meeting room and the public marketplace keep their own colours and were not changed.
+
+## Cycle 18 · 25 December 2026 · Small text and small targets
+
+**Problem and severity:** 2. The audit counted 517 pieces of text under 12 px on a desktop and 489 on a phone, including every status label. 187 controls on a desktop were under 24 px high, among them the "Slots" link on each person. Two screens scrolled sideways at 320 px.
+
+**Evidence before:** the counts above, across 29 views. A new script named each control and rule.
+
+**Guidance used:** WCAG 2.2 [2.5.8 Target Size](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) (24 px) and [1.4.10 Reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) (320 px).
+
+**Change:** no text is under 12 px. Links, task ticks and board titles are at least 24 px high. A long screen title shortens in the phone header instead of pushing the page wide. The search hint shows "Ctrl K" away from Apple devices.
+
+**Alternatives rejected:** a larger base size everywhere, because it would lengthen every table on a phone for little gain.
+
+**Evidence after:** text under 12 px went from 517 to 0 on a desktop. The phone count of 25 is the search icon, whose hidden label the audit counts once per view. Small targets went from 187 to 31 and from 67 to 33. Overflow is 0 at 320 px on all 16 organiser screens.
+
+**Review of cycles 14 to 16:** the reviewer kept all three. The withdrawal message contradicted itself, a dropped connection cleared a half-typed sign-in key, and a link revoked during an outage kept saying "No connection". All are fixed. Pages also refresh when someone returns to the tab.
+
+**Still uncertain:** the meeting toolbar needs a sideways swipe on phones, as before, and people may miss "Scores" and "Help".

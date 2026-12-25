@@ -23,6 +23,7 @@ with flows() as (start, link):
     tab.locator("dialog").get_by_role("button", name="Withdraw", exact=True).click()
     tab.get_by_text("You have withdrawn from").wait_for()
     assert not tab.get_by_text("Join meeting").count()
+    assert not tab.get_by_text("send you a new one").count()
     assert person["id"] not in [p["id"] for p in state(page)["people"]]
     print("Confirmations OK")
 

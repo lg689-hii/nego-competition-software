@@ -423,7 +423,7 @@
     flex-shrink: 0;
   }
   .vc-badge {
-    font-size: 11px;
+    font-size: 12px;
   }
   .vc-grid {
     grid-auto-rows: minmax(155px, 1fr);
@@ -443,7 +443,7 @@
   }
   .vc-label {
     max-width: 97%;
-    font-size: 11px;
+    font-size: 12px;
     bottom: 6px;
     left: 4px;
   }
@@ -490,7 +490,7 @@
   font-size: 14px;
 }
 .vc-title small {
-  font-size: 11px;
+  font-size: 12px;
 }
 .vc-logo,
 .vc-main,
@@ -582,7 +582,7 @@
   font-weight: 470;
   color: #fff;
   min-width: 65px;
-  font-size: 11.5px;
+  font-size: 12px;
   padding: 7px 10px;
   border-radius: 7px;
 }
@@ -611,7 +611,7 @@
   padding: 1px 5px;
   border-radius: 12px;
   font-style: normal;
-  font-size: 10px;
+  font-size: 12px;
 }
 .vc-leave,
 .vc-end {
@@ -771,7 +771,9 @@
   .tool {
     padding: 7px 4px;
     min-width: 55px;
-    font-size: 10px;
+    flex: none;
+    width: max-content;
+    font-size: 12px;
   }
   .vc-leave span {
     display: none;
@@ -797,7 +799,7 @@
     flex-basis: 78%;
   }
   .vc-phase {
-    font-size: 11px;
+    font-size: 12px;
   }
   .vc-head {
     gap: 6px;
@@ -827,7 +829,7 @@
     padding: 4px;
   }
   .vc-badge {
-    font-size: 10px;
+    font-size: 12px;
   }
   .vc-grid[style*="--count: 2"]:not(.spotlight) {
     grid-template-rows: repeat(2, minmax(120px, 1fr));

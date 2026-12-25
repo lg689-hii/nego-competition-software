@@ -196,6 +196,28 @@ with flows() as (start, link):
     page.unroute("**/api/state")
     click(page, "Try again")
     page.locator(".hero").wait_for()
+    # A link that stops working says so, without wiping what is on screen.
+    page.route(
+        "**/api/state",
+        lambda route: route.fulfill(status=403, json={"detail": "Link revoked."}),
+    )
+    page.evaluate("dispatchEvent(new Event('online'))")
+    page.get_by_text("Link revoked. These details are from").wait_for()
+    assert page.locator(".hero").is_visible()
+    page.unroute("**/api/state")
+    # Nor does a dropped connection wipe a sign-in that is being typed.
+    page.route(
+        "**/api/state",
+        lambda route: route.fulfill(status=401, json={"detail": "Sign in."}),
+    )
+    page.goto(page.url.split("?")[0] + "?billing=x")
+    key = page.get_by_label("Workspace owner key")
+    key.fill("half typed")
+    page.context.set_offline(True)
+    page.context.set_offline(False)
+    page.wait_for_timeout(300)
+    assert key.input_value() == "half typed"
+    page.unroute("**/api/state")
     print("Connection OK")
 
     # Empty screens say why they are empty and what fills them.

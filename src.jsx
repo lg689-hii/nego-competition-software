@@ -788,10 +788,11 @@ function App() {
     [busy, setBusy] = useState(false),
     [fold, setFold] = useState(false),
     [err, setErr] = useState(""),
-    // No answer, or a fault on our side, so trying again may work.
-    [passing, setPassing] = useState(false),
-    [offline, setOffline] = useState(false);
-  const loaded = useRef();
+    [offline, setOffline] = useState("");
+  const loaded = useRef(),
+    // Why opening failed: "passing" if trying again may work, or "expired".
+    fault = useRef("");
+  const passes = (err) => !err.status || err.status >= 500;
   e = data;
   close = () => setModal(null);
   show = (title, body, wide = false) => {
@@ -826,12 +827,12 @@ function App() {
     setReadAlerts(seen ? seen.split(",").map(Number) : []);
     setData(result);
     loaded.current = new Date();
-    setOffline(false);
+    setOffline("");
   };
   // Quietly fetch the latest details, and say so if they stop arriving.
   const refresh = () =>
-    reload().catch(
-      (err) => (!err.status || err.status >= 500) && setOffline(true),
+    reload().catch((err) =>
+      setOffline(passes(err) ? "No connection." : err.message),
     );
   const openWorkspace = () => {
     setErr("");
@@ -844,7 +845,11 @@ function App() {
         }
       })
       .catch((err) => {
-        setPassing(!err.status || err.status >= 500);
+        fault.current = passes(err)
+          ? "passing"
+          : err.status === 403
+            ? "expired"
+            : "";
         setErr(err.message);
       });
   };
@@ -858,6 +863,7 @@ function App() {
         // The private link stops working at once, so there is nothing to reload.
         close();
         setData(null);
+        fault.current = "";
         setErr(done);
         return true;
       }
@@ -953,11 +959,19 @@ function App() {
     window.addEventListener("popstate", onBack);
     window.addEventListener("beforeunload", onLeave);
     // Before the workspace has opened, the opening screen says what is wrong.
-    const onOffline = () => loaded.current && setOffline(true);
-    const onOnline = () => (loaded.current ? refresh() : openWorkspace());
+    const onOffline = () => loaded.current && setOffline("No connection.");
+    const onOnline = () => {
+      if (loaded.current) refresh();
+      else if (fault.current === "passing") openWorkspace();
+    };
+    // Someone coming back to this tab should see today's matches.
+    const onReturn = () =>
+      document.visibilityState === "visible" && loaded.current && refresh();
+    document.addEventListener("visibilitychange", onReturn);
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
     return () => {
+      document.removeEventListener("visibilitychange", onReturn);
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("beforeunload", onLeave);
@@ -1007,38 +1021,41 @@ function App() {
         {err ? (
           <p role="alert">
             {err}
-            {!passing &&
+            {fault.current === "expired" &&
               location.hash &&
               " Ask the organiser to send you a new one."}
           </p>
         ) : (
           <p role="status">Opening workspace…</p>
         )}
-        {err && passing && (
+        {err && fault.current === "passing" && (
           <Btn primary onClick={openWorkspace}>
             Try again
           </Btn>
         )}
-        {err && !passing && !location.hash && !params.has("workspace") && (
-          <Form
-            submit="Sign in"
-            cancel={false}
-            onSave={async (d) => {
-              try {
-                selectEvent((await request(d, "/api/login")).event);
-              } catch (error) {
-                setErr(error.message);
-              }
-            }}
-          >
-            <Field
-              label="Workspace owner key"
-              name="password"
-              type="password"
-            />
-          </Form>
-        )}
-        {err && !passing && (
+        {err &&
+          fault.current !== "passing" &&
+          !location.hash &&
+          !params.has("workspace") && (
+            <Form
+              submit="Sign in"
+              cancel={false}
+              onSave={async (d) => {
+                try {
+                  selectEvent((await request(d, "/api/login")).event);
+                } catch (error) {
+                  setErr(error.message);
+                }
+              }}
+            >
+              <Field
+                label="Workspace owner key"
+                name="password"
+                type="password"
+              />
+            </Form>
+          )}
+        {err && fault.current !== "passing" && (
           <Btn
             onClick={() => {
               localStorage.removeItem("event");
@@ -1160,8 +1177,9 @@ function App() {
       {offline && (
         <>
           <span>
-            No connection. These details are from{" "}
+            {offline} These details are from{" "}
             {loaded.current.toLocaleTimeString("en-GB", {
+              timeZone: e.zone,
               hour: "2-digit",
               minute: "2-digit",
             })}
@@ -1256,7 +1274,10 @@ function App() {
                   onClick={() => show("Search", <SearchBox />)}
                 >
                   <Search size={16} />
-                  Search<kbd>⌘ K</kbd>
+                  Search
+                  <kbd>
+                    {/Mac|iP/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}
+                  </kbd>
                 </button>
               )}
               {(e.account || e.managed) && !e.who && (
@@ -2464,8 +2485,13 @@ function MatchList({ matches, direct = false }) {
 // The server lists only times with enough free judges. Keep the current time in
 // the form even when it is not one of them, because that is what needs fixing.
 async function editMatch(m, to = m.slot) {
-  const pools = await request({ op: "options", id: m.id });
-  show("Edit match", <Move m={m} to={to} pools={{ [m.slot]: [], ...pools }} />);
+  const free = await request({ op: "options", id: m.id });
+  const pools = Object.fromEntries(
+    e.slots
+      .filter((s) => free[s.id] || s.id === m.slot)
+      .map((s) => [s.id, free[s.id] || []]),
+  );
+  show("Edit match", <Move m={m} to={to} pools={pools} />);
 }
 // Moving a match must not replace its judges unless the organiser agrees.
 async function moveMatch(id, to) {
@@ -2520,8 +2546,10 @@ function Move({ m, to, pools }) {
         <ProblemWith name={"j" + pools[sid][0]} />
         {pools[sid].length < e.panel ? (
           <p>
-            Not enough judges are free at this time. Choose another time above,
-            or change a judge’s availability in Judges.
+            Not enough judges are free at this time.{" "}
+            {Object.keys(pools).length > 1
+              ? "Choose another time above, or change a judge’s availability in Judges."
+              : "No other time in this round has enough either. Change a judge’s availability in Judges, or add a judge there."}
           </p>
         ) : (
           m.judges
