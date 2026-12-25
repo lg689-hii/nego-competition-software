@@ -138,3 +138,33 @@ with flows() as (start, link):
     ]
     assert [p for p in after if p["id"] in (ann["id"], ben["id"])] == [ann, ben]
     print("People kept apart OK")
+
+    # A student learns what is optional, what is missing and what comes next.
+    page = start(390, 844)
+    form = link(page, state(page)["public"])
+    form.get_by_label("Student ID (optional)").wait_for()
+    form.get_by_label("Full name", exact=True).fill("Noor Example")
+    form.locator('[name="email"]').fill("noor@example.com")
+    form.locator('[name="uni"]').fill("Leeds")
+    # Reloading warns, because the details are not stored in the browser.
+    asked = []
+    form.on("dialog", lambda box: (asked.append(box.type), box.dismiss()))
+    form.evaluate("setTimeout(() => location.reload())")
+    form.wait_for_timeout(400)
+    assert asked == ["beforeunload"]
+    assert form.locator('[name="uni"]').input_value() == "Leeds"
+    click(form, "Register")
+    form.get_by_role("alert").get_by_text("You have not ticked any times").wait_for()
+    assert not [p for p in state(page)["people"] if p["name"] == "Noor Example"]
+    form.locator("fieldset input").nth(1).check()
+    form.get_by_text("You have not ticked any times").wait_for(state="hidden")
+    click(form, "Register")
+    done = form.get_by_role("heading", name="You are registered, Noor")
+    done.wait_for()
+    assert done.evaluate("el => el === document.activeElement")
+    form.get_by_text("will send your personal link to noor@example.com").wait_for()
+    assert not form.get_by_text("drafts").count()
+    form.reload()
+    form.locator('[name="name"]').wait_for()
+    assert asked == ["beforeunload"]
+    print("Registration OK")

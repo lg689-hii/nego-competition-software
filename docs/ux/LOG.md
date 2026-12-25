@@ -206,3 +206,19 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Review of cycles 8 and 9:** the reviewer kept both. Closing the broadcast check during a slow or partly failed send could send the text twice, and an edit made while Settings were saving was not protected. Both are fixed here, and the count of rooms now stays current.
 
 **Still uncertain:** CSV import still updates people with the same address, as its form says it will.
+
+## Cycle 12 · 25 December 2026 · Registering says what is missing and what comes next
+
+**Problem and severity:** 3. A student could register without ticking any times and was never told that this rules out a match. Nothing marked which fields were optional. A reload cleared a part-filled form. The final page gave one sentence and an internal message about "drafts".
+
+**Evidence before:** registered on a phone with no times ticked. The form accepted it and ended with "Contact Cambridge Law Society for your personal access link".
+
+**Guidance used:** [GOV.UK confirmation pages](https://design-system.service.gov.uk/patterns/confirmation-pages/) (say what happens next and who to contact) and [NN/g heuristics 1 and 5](https://www.nngroup.com/articles/ten-usability-heuristics/).
+
+**Change:** the first attempt with no times stops and explains. A second attempt registers anyway. Optional fields say so in every form. Reloading a part-filled form asks first. The final page names the next steps, the address the link goes to and the times chosen. Signing out also asks about unsaved Settings.
+
+**Alternatives rejected:** making a time compulsory, because dates can be undecided. Saving the form in the browser, because dietary and access needs are sensitive and computers are shared.
+
+**Evidence after:** `tests/forms_browser.py` follows the whole journey on a phone.
+
+**Still uncertain:** phones often close a tab without asking, so a part-filled form can still be lost there.

@@ -282,6 +282,7 @@ function Field({
   return (
     <label>
       {label}
+      {!required && type !== "checkbox" && " (optional)"}
       {wrong && <span className="problem">{wrong.text}</span>}
       {options ? (
         <select {...attr}>
@@ -334,7 +335,12 @@ function Form({
       data-draft={draft || undefined}
       {...props}
       onInput={(ev) => {
-        if (!problem?.name || ev.target.name === problem.name) setProblem(null);
+        if (
+          !problem?.name ||
+          ev.target.name === problem.name ||
+          ev.target.closest("fieldset")?.elements[problem.name]
+        )
+          setProblem(null);
         onInput?.(ev);
       }}
       onSubmit={async (ev) => {
@@ -1160,12 +1166,14 @@ function App() {
               )}
               {(e.account || e.managed) && !e.who && (
                 <Btn
-                  onClick={async () => {
-                    await request({}, "/api/logout");
-                    localStorage.removeItem("event");
-                    sessionStorage.clear();
-                    location.replace("/");
-                  }}
+                  onClick={() =>
+                    leaveSafely(async () => {
+                      await request({}, "/api/logout");
+                      localStorage.removeItem("event");
+                      sessionStorage.clear();
+                      location.replace("/");
+                    })
+                  }
                 >
                   Sign out
                 </Btn>
@@ -1615,9 +1623,15 @@ function Overview() {
   );
 }
 function Availability({ value = [] }) {
+  const problem = React.useContext(Problem);
   return (
     <fieldset>
       <legend>Availability · {e.zone}</legend>
+      {problem && problem.name === "s" + e.slots[0]?.id && (
+        <p className="problem" role="alert">
+          {problem.text}
+        </p>
+      )}
       {e.slots.map((s) => (
         <label key={s.id} className="check">
           <input
@@ -1707,28 +1721,36 @@ function checkIdentity(p, d, judges) {
 }
 function Registration({ p = {}, judges = false }) {
   const [mode, set] = useState(p.mode || (e.size === 1 ? "Solo" : "Pair me")),
-    [done, finish] = useState(false);
-  if (done)
-    return (
-      <p>
-        Registration received. Contact {e.org} for your personal access link.
-      </p>
-    );
+    [done, finish] = useState(null),
+    asked = useRef(false);
+  const open = e.role === "Registration";
+  if (done && open) return <Registered {...done} />;
   return (
     <Form
       submit={p.id ? "Save changes" : judges ? "Add judge" : "Register"}
-      cancel={e.role !== "Registration"}
+      cancel={!open}
+      // Warn before a reload loses the form. These details can be sensitive,
+      // so they are not kept in the browser.
+      onInput={() => (unsaved ||= open)}
       onSave={async (d) => {
         checkIdentity(p, d, judges);
-        if (
-          await run({
-            op: judges ? "judge" : "register",
-            ...d,
-            mode,
-            slots: selected(d),
-          })
-        )
-          finish(true);
+        const slots = selected(d);
+        if (open && e.slots.length && !slots.length && !asked.current) {
+          asked.current = true;
+          throw Object.assign(
+            new Error(
+              "You have not ticked any times, so you cannot be given a match. Tick the times you can play, or choose Register again to add them later.",
+            ),
+            { field: "s" + e.slots[0].id },
+          );
+        }
+        const saved = await run(
+          { op: judges ? "judge" : "register", ...d, mode, slots },
+          open && "Registration received",
+        );
+        if (!saved) return;
+        if (open) unsaved = false;
+        finish({ ...d, mode, slots });
       }}
     >
       <div className="two">
@@ -1834,6 +1856,48 @@ function Registration({ p = {}, judges = false }) {
         the event. Contact the organiser for access, corrections or deletion.
       </small>
     </Form>
+  );
+}
+function Registered({ name, email, mode, partner, slots }) {
+  const title = useRef();
+  useEffect(() => title.current.focus(), []);
+  return (
+    <section className="registered">
+      <h2 ref={title} tabIndex={-1}>
+        You are registered, {name.trim().split(" ")[0]}
+      </h2>
+      <h3>What happens next</h3>
+      <ol>
+        {mode === "Team" && (
+          <li>
+            Ask {partner} to register too, and to enter {email} as their
+            partner’s email address.
+          </li>
+        )}
+        <li>
+          {e.org} will send your personal link to {email}. The link shows your
+          matches, briefs and results.
+        </li>
+        <li>
+          {slots.length
+            ? "Use that link if the times you can play change."
+            : "Use that link to add the times you can play. You cannot be given a match until you do."}
+        </li>
+      </ol>
+      {!!slots.length && (
+        <>
+          <h3>Times you can play · {e.zone}</h3>
+          <ul>
+            {slots.map((id) => (
+              <li key={id}>
+                {slot(id).round} · {when(slot(id))}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p>If the link does not arrive, contact {e.org}.</p>
+    </section>
   );
 }
 function person(p, judges = false) {

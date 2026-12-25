@@ -817,6 +817,23 @@ p.problem {
 [aria-invalid="true"] {
   border: 2px solid var(--problem) !important;
 }
+.registered {
+  display: grid;
+  gap: 14px;
+  line-height: 1.5;
+}
+.registered :is(h2, h3, p, ol, ul) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.registered h2:focus {
+  outline: none;
+}
+.registered :is(ol, ul) {
+  display: grid;
+  gap: 6px;
+  padding-left: 22px;
+}
 .nowrap {
   white-space: nowrap;
 }
