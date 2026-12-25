@@ -82,7 +82,7 @@ with sync_playwright() as pw:
         host.locator("dialog form button").last.click()
         click(host, "Manage listing")
         click(host, "Unlist competition")
-        click(host, "Confirm")
+        click(host, "Remove listing")
         host.get_by_text("Private competition", exact=True).wait_for()
         print("host review, sign out, return and unlisting OK")
         assert not errors, errors

@@ -85,7 +85,7 @@ The known problems are in the backlog at the top of the log. Re-check each one b
 
 **6. Verify.** Rebuild, then:
 - repeat the same journey and check the acceptance criterion
-- run the audit, the unit tests (`npm test`) and the three scripts in `tests/*_browser.py`. The browser scripts are independent, so run them at the same time
+- run the audit, the unit tests (`npm test`) and the scripts in `tests/*_browser.py`. The browser scripts are independent, so run them at the same time
 - compare before and after screenshots at both widths and in both themes, and look at them properly
 - check keyboard order, visible focus, 200% zoom and reduced motion for anything interactive you changed
 

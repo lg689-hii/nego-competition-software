@@ -791,6 +791,14 @@ td .btn {
 main h1:focus {
   outline: none;
 }
+.warning {
+  display: block;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--warn-bg);
+  color: var(--warn);
+}
 .leaving {
   position: sticky;
   bottom: 0;

@@ -656,8 +656,8 @@ export default function Meeting({ event, match, slot, request, leave, when }) {
                   </button>
                 )}
                 <small>
-                  Browser audio and video are encrypted in transit. Negotiate! does
-                  not record meetings.
+                  Browser audio and video are encrypted in transit. Negotiate!
+                  does not record meetings.
                 </small>
               </div>
             </>

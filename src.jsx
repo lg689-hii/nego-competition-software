@@ -480,10 +480,11 @@ function Modal({ title, wide, status, children }) {
 function badge(label, color = "purple") {
   return <span className={"tag " + color}>{label}</span>;
 }
-function confirmAction(title, text, data) {
+// The button repeats the action, so nobody has to guess what "Confirm" does.
+function confirmAction(title, text, data, submit, done) {
   show(
     title,
-    <Form onSave={() => run(data)} submit="Confirm">
+    <Form onSave={() => run(data, done)} submit={submit}>
       <p>{text}</p>
     </Form>,
   );
@@ -692,15 +693,22 @@ function App() {
     setReadAlerts(seen ? seen.split(",").map(Number) : []);
     setData(result);
   };
-  run = async (d) => {
+  run = async (d, done) => {
     if (busy) return;
     setBusy(true);
     try {
       const r = await request(d);
       if (r.event) return selectEvent(r.event);
+      if (d.op === "withdraw" && !admin()) {
+        // The private link stops working at once, so there is nothing to reload.
+        close();
+        setData(null);
+        setErr(done);
+        return true;
+      }
       await reload();
       close();
-      toast(r.message);
+      toast(done || r.message);
       return true;
     } catch (err) {
       toast(err.message);
@@ -1280,6 +1288,7 @@ function listingDialog() {
                 "Remove public listing?",
                 "This hides the directory entry. Direct registration links follow the registration setting.",
                 { op: "listing", listed: false },
+                "Remove listing",
               )
             }
           >
@@ -1894,10 +1903,25 @@ function People({ judges = false }) {
   );
 }
 function withdraw(p) {
+  if (admin())
+    return confirmAction(
+      "Withdraw " + p.name + "?",
+      "Their private link stops working and their details are removed. Pairings are updated, eligible cover is allocated where possible, and notices are drafted for you to review. This cannot be undone.",
+      { op: "withdraw", id: p.id },
+      "Withdraw " + p.name,
+    );
   confirmAction(
-    "Withdraw " + p.name + "?",
-    "The organiser will receive updated pairings and notice drafts. Eligible cover is allocated automatically when available.",
+    "Withdraw from " + e.name + "?",
+    "You will leave your team and any matches, and this private link will stop working straight away. You cannot undo this yourself. To take part again, contact " +
+      e.org +
+      ".",
     { op: "withdraw", id: p.id },
+    "Withdraw",
+    "You have withdrawn from " +
+      e.name +
+      ". This private link no longer works. To take part again, contact " +
+      e.org +
+      ".",
   );
 }
 function Teams() {
@@ -2349,6 +2373,7 @@ function Draw() {
                 "Clear draw?",
                 "All unscored matches and their drafts for this round will be removed.",
                 { op: "clear", round: filter },
+                "Clear " + filter,
               )
             }
           >
@@ -2393,10 +2418,13 @@ function Draw() {
                       icon={Trash2}
                       title="Remove slot"
                       onClick={() =>
-                        confirmAction("Remove slot?", when(s), {
-                          op: "deleteSlot",
-                          id: s.id,
-                        })
+                        confirmAction(
+                          "Remove slot?",
+                          when(s) +
+                            ". Anyone who chose this time loses it from their availability.",
+                          { op: "deleteSlot", id: s.id },
+                          "Remove slot",
+                        )
                       }
                     />
                   )}
@@ -3276,7 +3304,8 @@ function Scoring() {
 }
 function Results() {
   const [r, set] = useState(""),
-    rows = r ? e.roundResults[r] : e.results;
+    rows = r ? e.roundResults[r] : e.results,
+    unscored = e.matches?.filter((m) => m.status !== "Scored").length;
   return (
     <Page
       title="Results"
@@ -3302,9 +3331,23 @@ function Results() {
               disabled={e.published}
               onClick={() =>
                 confirmAction(
-                  "Publish standings?",
-                  "Share results and anonymous feedback with participants, and prepare email drafts.",
+                  "Publish results?",
+                  <>
+                    {!!unscored && (
+                      <b className="warning">
+                        {unscored} of {e.matches.length}{" "}
+                        {e.matches.length === 1 ? "match has" : "matches have"}{" "}
+                        no final score yet. Those teams will appear with no
+                        points for them.
+                      </b>
+                    )}
+                    All {e.people.length} competitors will see the standings and
+                    their anonymous feedback straight away. You cannot unpublish
+                    them. Emails are drafted but not sent.
+                  </>,
                   { op: "publish" },
+                  unscored ? "Publish incomplete results" : "Publish results",
+                  "Results published. Review the email drafts in Communications.",
                 )
               }
             >
@@ -3464,6 +3507,7 @@ function Communications() {
                   "Discard selected drafts?",
                   chosen.length + " messages will be removed.",
                   { op: "discard", ids },
+                  "Discard " + chosen.length,
                 )
               }
             >
@@ -3547,6 +3591,7 @@ function Integrations() {
                     "Disconnect " + name + "?",
                     "Revoke this event’s access.",
                     { op: "disconnect", provider: name },
+                    "Disconnect " + name,
                   )
                 }
               >

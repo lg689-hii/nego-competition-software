@@ -89,3 +89,19 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Review:** the reviewer found that long judge names overflowed, that printed pages turned into cards, and that hidden empty cells shifted columns for screen readers. All three were fixed and tested.
 
 **Still uncertain:** checked in Chromium only, with no real phone or screen reader. Whether organisers find the longer Registration list slower is a question for real users.
+
+## Cycle 5 · 25 December 2026 · Confirmations say what will happen
+
+**Problem and severity:** 3. An organiser could publish results with no match scored. The dialog did not mention it, and there is no way to unpublish. A competitor who withdrew was not told that their private link would stop working, and then saw an error with their old page still on screen. Every confirmation button said "Confirm".
+
+**Evidence before:** performed on the sample event with 0 of 16 matches scored. Publishing succeeded after "Publish standings?" and "Confirm". After withdrawing, the page still offered "Join meeting" and a reload said the link had expired.
+
+**Guidance used:** [NN/g heuristic 5](https://www.nngroup.com/articles/ten-usability-heuristics/) (error prevention) and the project rule to confirm only what is hard to reverse and to state who is affected.
+
+**Change:** the publish dialog counts matches without a final score, says who will see the results and that they cannot be unpublished, and its button reads "Publish incomplete results" when that is the case. Withdrawing explains the effect and ends on a clear page. Each confirmation button names its action.
+
+**Alternatives rejected:** blocking publication until every match is scored, because a match can be abandoned and the organiser must still finish.
+
+**Evidence after:** `tests/flows_browser.py` covers both flows. `tests/market_browser.py` now clicks "Remove listing" instead of "Confirm", because the label changed on purpose.
+
+**Still uncertain:** whether organisers want to publish one round at a time. That would change stored data, so it is not attempted here.
