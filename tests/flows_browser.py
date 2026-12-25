@@ -103,7 +103,11 @@ with flows() as (start, link):
     crowd.get_by_text("10 connected rooms still to reach").wait_for()
     click(crowd, "Send now")
     click(crowd, "Cancel")
+    # Reopening while it is still on its way offers no second send.
+    click(crowd, "Broadcast")
+    crowd.get_by_role("button", name="Sending…").click()
     crowd.get_by_text("Announcement sent to 50 connected rooms").wait_for()
+    crowd.locator("dialog").wait_for(state="hidden")
     assert calls == [40, 10, 10], calls
     print("Broadcast OK")
 
@@ -129,3 +133,24 @@ with flows() as (start, link):
     page.get_by_text("Room status is out of date").wait_for()
     assert not page.get_by_text("No rooms need attention").count()
     print("Rooms needing attention OK")
+
+    # Judges are never swapped without the organiser choosing them.
+    page = start()
+    visit(page, "draw-schedule")
+    before = state(page)["matches"][0]
+    page.locator("button.match").first.click()
+    click(page, "Edit match")
+    form = page.locator("dialog form")
+    form.get_by_text("1 of 1 chosen").wait_for()
+    form.locator("input:checked").uncheck()
+    click(page, "Save & draft notices")
+    form.get_by_role("alert").get_by_text("Choose one judge").wait_for()
+    assert state(page)["matches"][0]["judges"] == before["judges"]
+    form.locator("input[type=checkbox]").last.check()
+    form.get_by_text("1 of 1 chosen").wait_for()
+    assert not form.get_by_role("alert").count()
+    click(page, "Save & draft notices")
+    page.get_by_text("Match saved.").wait_for()
+    after = [m for m in state(page)["matches"] if m["id"] == before["id"]][0]
+    assert len(after["judges"]) == 1
+    print("Judge choice OK")

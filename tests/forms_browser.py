@@ -137,6 +137,19 @@ with flows() as (start, link):
         "corrected@example.com"
     ]
     assert [p for p in after if p["id"] in (ann["id"], ben["id"])] == [ann, ben]
+    # The check uses today's list, even if this page was loaded earlier.
+    page.evaluate(
+        """() => fetch("/api/action", { method: "POST", headers: {
+          "Content-Type": "application/json", "X-Accord": "1" }, body:
+          JSON.stringify({ op: "register", name: "Late Entry", slots: [],
+            email: "late@example.com", uni: "Leeds", mode: "Pair me" }) })"""
+    )
+    click(page, "Add competitor")
+    form.locator('[name="name"]').fill("Another Person")
+    form.locator('[name="email"]').fill("late@example.com")
+    form.locator('[name="uni"]').fill("Oxford")
+    form.get_by_role("button", name="Register").click()
+    form.get_by_text("Late Entry already uses this email address").wait_for()
     print("People kept apart OK")
 
     # A student learns what is optional, what is missing and what comes next.

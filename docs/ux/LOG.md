@@ -20,7 +20,7 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 
 ### Questions for the owner
 
-- May the server edit people by their ID? It matches them by email, so a corrected address cannot be saved safely for judges, or for competitors without a student ID. This adds a field to the registration API, updates the stored address that partners name each other by, and needs an update on the VM. Cycle 11 blocks the harmful cases in the browser until then.
+- May the server edit people by their ID? It matches them by email, so a corrected address cannot be saved safely for judges, or for competitors without a student ID. This adds a field to the registration API, updates the stored address that partners name each other by, and needs an update on the VM. Cycle 11 blocks the harmful cases for organisers until then. Helpers can still replace an entry, because they cannot see addresses and only get a warning.
 - Should Negotiate! reject a brand accent that is too pale for white button text, or keep the colour and switch to dark text? Rejecting is simpler but changes what the settings API accepts.
 
 ## Cycle 1 · 24 December 2026 · Unsent scores are no longer lost
@@ -222,3 +222,21 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Evidence after:** `tests/forms_browser.py` follows the whole journey on a phone.
 
 **Still uncertain:** phones often close a tab without asking, so a part-filled form can still be lost there.
+
+## Cycle 13 · 25 December 2026 · Judges are not swapped without a choice
+
+**Problem and severity:** 3. Editing a match with no judge ticked saved without complaint, and the server chose a judge itself. The organiser was only told to review notices. The form never showed how many were chosen or that nobody was free.
+
+**Evidence before:** unticked the only judge on a sample match and saved. Another judge was assigned and an "Assignment cancelled" email was drafted for the first.
+
+**Guidance used:** [NN/g heuristics 1 and 5](https://www.nngroup.com/articles/ten-usability-heuristics/) (visibility of status, error prevention).
+
+**Change:** the form counts "1 of 1 chosen", stops when the number is wrong and says when no judge is free. A judge who is also free at the new time stays ticked. Dragging a match says that its judges and room can change.
+
+**Alternatives rejected:** choosing a judge automatically and saying so, because removing somebody from a panel should be the organiser's decision.
+
+**Evidence after:** `tests/flows_browser.py` checks that nothing is saved until one judge is chosen.
+
+**Review of cycles 10 and 11:** the reviewer kept both and rated two gaps 4. The check for a used address relied on a list that could be out of date, so it now asks the server first. Helpers cannot see addresses, so no browser check can protect them. Their form now warns them, and the full fix is in the questions for the owner. A broadcast could still be repeated by reopening the check during a slow send. The advice for people who already have a match led nowhere. Both are fixed.
+
+**Still uncertain:** whether a drag should ask before it changes judges.

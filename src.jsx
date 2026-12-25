@@ -255,12 +255,24 @@ const problemFields = [
   [/university/i, "uni"],
   [/time zone/i, "zone"],
   [/brand colour/i, "accent"],
+  [/unique room/i, "name"],
   [/capacity/i, "capacity"],
   [/duration/i, "minutes"],
   [/unique round/i, "round"],
   [/room occupied|room too small/i, "room"],
   [/start date/i, "start"],
 ];
+// The message for a group of tick boxes, named by the first of them.
+function ProblemWith({ name }) {
+  const problem = React.useContext(Problem);
+  return (
+    problem?.name === name && (
+      <p className="problem" role="alert">
+        {problem.text}
+      </p>
+    )
+  );
+}
 function Field({
   label,
   name,
@@ -283,7 +295,11 @@ function Field({
     <label>
       {label}
       {!required && type !== "checkbox" && " (optional)"}
-      {wrong && <span className="problem">{wrong.text}</span>}
+      {wrong && (
+        <span className="problem" role="alert">
+          {wrong.text}
+        </span>
+      )}
       {options ? (
         <select {...attr}>
           {(Array.isArray(options)
@@ -596,7 +612,7 @@ function switcher() {
         onClick={() =>
           openForm("New competition", "create", [
             ["name", "Competition name"],
-            ["start", "New start date (optional)", "date", true],
+            ["start", "New start date", "date", true],
             ["clone", "Copy rounds, rubric and templates", "checkbox"],
           ])
         }
@@ -1623,15 +1639,10 @@ function Overview() {
   );
 }
 function Availability({ value = [] }) {
-  const problem = React.useContext(Problem);
   return (
     <fieldset>
       <legend>Availability · {e.zone}</legend>
-      {problem && problem.name === "s" + e.slots[0]?.id && (
-        <p className="problem" role="alert">
-          {problem.text}
-        </p>
-      )}
+      <ProblemWith name={"s" + e.slots[0]?.id} />
       {e.slots.map((s) => (
         <label key={s.id} className="check">
           <input
@@ -1686,15 +1697,20 @@ function Challenge({ sitekey }) {
 
 // The server matches people by email or student ID and replaces what it finds.
 // Stop here if that would overwrite someone else or leave a second entry.
-function checkIdentity(p, d, judges) {
+async function checkIdentity(p, d, judges) {
   const same = (a, b) =>
     !!a?.trim() && a.trim().toLowerCase() === (b || "").trim().toLowerCase();
   const refuse = (field, text) => {
     throw Object.assign(new Error(text), { field });
   };
-  // The public form has no list of people. The server checks those entries.
-  const others = (judges ? e.judges : e.people)?.filter((x) => x.id !== p.id);
-  if (!others) return;
+  if (!d.name.trim()) refuse("name", "Enter a name.");
+  // Only organisers can see addresses. The server checks the public form.
+  if (!admin()) return;
+  // Someone may have registered since this page loaded, so ask again.
+  const now = await request();
+  const others = (judges ? now.judges : now.people).filter(
+    (x) => x.id !== p.id,
+  );
   const email = others.find((x) => same(d.email, x.email));
   if (email)
     refuse(
@@ -1713,7 +1729,17 @@ function checkIdentity(p, d, judges) {
       "email",
       `A judge’s email address cannot be changed yet. Keep ${p.email} to save your other changes.`,
     );
-  if (!same(d.student, p.student))
+  if (now.matches.some((m) => m.teams.includes(p.team)))
+    refuse(
+      "email",
+      `${p.name} already has a match, so this address cannot be changed. Keep ${p.email} to save your other changes.`,
+    );
+  if (p.student?.trim() && !same(d.student, p.student))
+    refuse(
+      "email",
+      "Change the student ID and the email address one at a time. Save one, then the other.",
+    );
+  if (!p.student?.trim())
     refuse(
       "email",
       `To change this address, first save a student ID for ${p.name} with the old address, ${p.email}. Then change the address.`,
@@ -1733,7 +1759,7 @@ function Registration({ p = {}, judges = false }) {
       // so they are not kept in the browser.
       onInput={() => (unsaved ||= open)}
       onSave={async (d) => {
-        checkIdentity(p, d, judges);
+        await checkIdentity(p, d, judges);
         const slots = selected(d);
         if (open && e.slots.length && !slots.length && !asked.current) {
           asked.current = true;
@@ -1847,6 +1873,13 @@ function Registration({ p = {}, judges = false }) {
             value={p.consent}
           />
         </>
+      )}
+      {e.role === "Helper" && (
+        <p>
+          Check with an organiser that this person has not registered already. A
+          second entry with the same email address or student ID replaces the
+          first.
+        </p>
       )}
       {e.challenge && <Challenge sitekey={e.challenge} />}
       <small>
@@ -2333,18 +2366,25 @@ function MatchList({ matches, direct = false }) {
   );
 }
 function Move({ m, pools }) {
-  const [sid, set] = useState(m.slot);
+  const [sid, set] = useState(m.slot),
+    [chosen, choose] = useState(m.judges);
+  const judges = chosen.filter((j) => pools[sid].includes(j));
   return (
     <Form
-      onSave={(d) =>
-        run({
-          op: "move",
-          id: m.id,
-          room: d.room,
-          slot: sid,
-          judges: pools[sid].filter((j) => d["j" + j]),
-        })
-      }
+      onSave={(d) => {
+        // With none chosen the server would pick judges without saying so.
+        if (judges.length !== e.panel)
+          throw Object.assign(
+            new Error(
+              `Choose ${e.panel === 1 ? "one judge" : e.panel + " judges"}. You have chosen ${judges.length || "none"}.`,
+            ),
+            { field: pools[sid].length ? "j" + pools[sid][0] : undefined },
+          );
+        return run(
+          { op: "move", id: m.id, room: d.room, slot: sid, judges },
+          "Match saved. Notices for the people affected are in Communications, ready to check.",
+        );
+      }}
       submit="Save & draft notices"
     >
       <Field
@@ -2357,13 +2397,25 @@ function Move({ m, pools }) {
         onChange={(ev) => set(ev.target.value)}
       />
       <fieldset key={sid}>
-        <legend>Choose {e.panel} eligible judge(s)</legend>
+        <legend>
+          {e.panel === 1 ? "Judge" : "Judges"} · {judges.length} of {e.panel}{" "}
+          chosen
+        </legend>
+        <ProblemWith name={"j" + pools[sid][0]} />
+        {!pools[sid].length && <p>No judge is free at this time.</p>}
         {pools[sid].map((j) => (
           <label className="check" key={j}>
             <input
               type="checkbox"
               name={"j" + j}
-              defaultChecked={sid === m.slot && m.judges.includes(j)}
+              checked={chosen.includes(j)}
+              onChange={(ev) =>
+                choose(
+                  ev.target.checked
+                    ? [...judges, j]
+                    : judges.filter((x) => x !== j),
+                )
+              }
             />
             {judge(j)}
           </label>
@@ -2376,7 +2428,7 @@ function Move({ m, pools }) {
       </datalist>
       <Field
         list="rooms"
-        label="Physical room (optional)"
+        label="Physical room"
         key={"r" + sid}
         name="room"
         value={sid === m.slot ? m.room : ""}
@@ -2619,11 +2671,14 @@ function Draw() {
                 }}
                 onDrop={(ev) => {
                   ev.preventDefault();
-                  run({
-                    op: "move",
-                    id: ev.dataTransfer.getData("text/plain"),
-                    slot: s.id,
-                  });
+                  run(
+                    {
+                      op: "move",
+                      id: ev.dataTransfer.getData("text/plain"),
+                      slot: s.id,
+                    },
+                    "Match moved. Open it to check the judges and room, which can change with the time.",
+                  );
                 }}
               >
                 <div className="section">
@@ -2851,58 +2906,65 @@ function CalendarView() {
 }
 
 const roomCount = (n) => n + (n === 1 ? " connected room" : " connected rooms");
-function Announcement({ text, reach, job, where, sent }) {
+// The announcement being sent. It outlives the dialog and the page, so neither
+// closing nor leaving them can send it twice.
+let job = { done: [] };
+function Announcement({ mine, reach, where, sent }) {
   const [error, fail] = useState(""),
     [, redraw] = useState(0),
     open = useRef(true);
   useEffect(() => {
     open.current = true;
     // Rooms come and go while this is open, so keep the count true.
-    const timer = setInterval(() => redraw((n) => n + 1), 1000);
+    const timer = setInterval(
+      () => (mine.finished ? close() : redraw((n) => n + 1)),
+      1000,
+    );
     return () => {
       open.current = false;
       clearInterval(timer);
     };
   }, []);
-  // The job outlives this dialog, so closing and reopening it cannot repeat
-  // the text in rooms that had it, or send twice at once.
-  const { done, sending } = job.current;
-  const left = reach.current.filter((id) => !done.includes(id));
+  const left = reach.current.filter((id) => !mine.done.includes(id));
   async function send() {
-    const now = job.current;
-    if (now.sending) return;
-    if (!left.length && !done.length)
+    if (mine.sending || mine.finished) return;
+    if (!left.length && !mine.done.length)
       return fail("No rooms are connected now, so nothing was sent.");
-    now.sending = true;
+    mine.sending = true;
     fail("");
     try {
       for (let i = 0; i < left.length; i += 40) {
         const ids = left.slice(i, i + 40);
-        await request({ ids, action: "broadcast", text }, "/api/operations");
-        now.done.push(...ids);
+        await request(
+          { ids, action: "broadcast", text: mine.text },
+          "/api/operations",
+        );
+        mine.done.push(...ids);
       }
-      sent();
-      job.current = { done: [] };
+      mine.finished = true;
+      job = { done: [] };
+      sent(mine.text);
       if (open.current) close();
-      toast("Announcement sent to " + roomCount(now.done.length));
+      toast("Announcement sent to " + roomCount(mine.done.length));
     } catch (err) {
       const reason =
         err.message +
-        (now.done.length
-          ? ` It reached ${roomCount(now.done.length)}. Send again to reach the rest.`
+        (mine.done.length
+          ? ` It reached ${roomCount(mine.done.length)}. Send again to reach the rest.`
           : " Nothing was sent.");
-      now.sending = false;
       if (open.current) fail(reason);
       else toast("Announcement: " + reason);
+    } finally {
+      mine.sending = false;
     }
   }
   return (
-    <Form submit={sending ? "Sending…" : "Send now"} onSave={send}>
-      <blockquote>{text}</blockquote>
+    <Form submit={mine.sending ? "Sending…" : "Send now"} onSave={send}>
+      <blockquote>{mine.text}</blockquote>
       <small>
         {where} · {roomCount(left.length)}
-        {done.length ? " still to reach" : " at the moment"}. People who join
-        later will not see it.
+        {mine.done.length ? " still to reach" : " at the moment"}. People who
+        join later will not see it.
       </small>
       {error && (
         <p className="problem" role="alert">
@@ -2967,19 +3029,16 @@ function Live() {
   // The dialog reads this when sending, because rooms can come and go meanwhile.
   const reach = useRef([]);
   reach.current = connected.map((m) => m.id);
-  const job = useRef({ done: [] });
   function announce() {
     // Different words are a new announcement, so every room should get them.
-    if (!job.current.sending && job.current.text !== text)
-      job.current = { text, done: [] };
+    if (!job.sending && job.text !== text) job = { text, done: [] };
     show(
       "Send this announcement?",
       <Announcement
-        text={job.current.text}
+        mine={job}
         reach={reach}
-        job={job}
         where={filter ? slotNames()[filter] : "All slots"}
-        sent={() => write((now) => (now === job.current.text ? "" : now))}
+        sent={(done) => write((now) => (now === done ? "" : now))}
       />,
     );
   }
@@ -3561,7 +3620,7 @@ function ScoreSheet({ m, j }) {
             <Field
               name={k + "f"}
               type="textarea"
-              label={"Feedback" + (e.feedback ? "" : " (optional)")}
+              label="Feedback"
               required={e.feedback}
               value={initial[k + "f"]}
             />
@@ -3570,7 +3629,7 @@ function ScoreSheet({ m, j }) {
         <Field
           name="notes"
           type="textarea"
-          label="Private organiser notes (optional)"
+          label="Private organiser notes"
           required={false}
           value={initial.notes}
         />
