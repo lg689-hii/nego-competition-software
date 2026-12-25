@@ -769,7 +769,7 @@ export default function Meeting({ event, match, slot, request, leave, when }) {
                     </button>
                     <a
                       className="vc-text"
-                      href={"/" + location.hash}
+                      href={"/" + (location.hash || "?workspace=1")}
                       target="_blank"
                       rel="noreferrer"
                     >

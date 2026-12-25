@@ -242,6 +242,6 @@ with flows() as (start, link):
     page.route("**/api/state", lambda route: route.fulfill(json=data))
     page.goto(page.url.split("?")[0] + "?demo=1&page=activity")
     page.get_by_role("alert").get_by_text("Something went wrong here").wait_for()
-    page.locator("nav button", has_text="Teams").click()
+    page.locator("nav a", has_text="Teams").click()
     page.get_by_role("heading", name="Teams", exact=True).wait_for()
     print("Faults contained OK")

@@ -35,7 +35,7 @@ with flows() as (start, link):
     page = start(390, 844)
     visit(page, "results")
     click(page, "Toggle sidebar")
-    page.locator("nav button", has_text="Settings").click()
+    page.locator("nav a", has_text="Settings").click()
     welcome = page.locator('[name="welcome"]')
     welcome.fill("Hello all")
     page.get_by_text("You have unsaved changes").wait_for()
@@ -51,7 +51,7 @@ with flows() as (start, link):
     assert welcome.input_value() == "Hello all" and "page=settings" in page.url
     page.evaluate("scrollTo(0, 0)")
     click(page, "Toggle sidebar")
-    page.locator("nav button", has_text="Teams").click()
+    page.locator("nav a", has_text="Teams").click()
     click(page, "Keep editing")
     # The menu gets out of the way of the form.
     page.locator("nav").wait_for(state="hidden")
@@ -61,7 +61,7 @@ with flows() as (start, link):
     welcome.fill("Not wanted")
     page.evaluate("scrollTo(0, 0)")
     click(page, "Toggle sidebar")
-    page.locator("nav button", has_text="Teams").click()
+    page.locator("nav a", has_text="Teams").click()
     click(page, "Leave without saving")
     page.get_by_role("heading", name="Teams", exact=True).wait_for()
     page.go_back()
@@ -263,3 +263,37 @@ with flows() as (start, link):
         )
         assert ratio >= 3, (theme, ratio)
     print("Field edges OK")
+
+    # Saving a template keeps the message that is being written.
+    page = start()
+    visit(page, "communications")
+    page.get_by_role("button", name="Compose").click()
+    form = page.locator("dialog form")
+    form.locator('[name="subject"]').fill("Welcome")
+    form.locator('[name="body"]').fill("Hello {first_name}")
+    click(page, "Save as template")
+    click(page, "Save template")
+    form.get_by_text("Enter a name for the template.").wait_for()
+    form.get_by_label("Template name").fill("Greeting")
+    form.get_by_label("Template name").press("Enter")
+    page.get_by_text("Template saved.").wait_for()
+    assert form.locator('[name="subject"]').input_value() == "Welcome"
+    assert form.locator('[name="body"]').input_value() == "Hello {first_name}"
+    form.locator('[name="template"]').select_option("Greeting")
+    assert state(page)["templates"]["Greeting"] == "Hello {first_name}"
+    print("Template OK")
+
+    # Menu items are links, so a screen can be opened in its own tab.
+    page = start()
+    with page.context.expect_page() as opened:
+        page.locator("nav a", has_text="Teams").click(modifiers=["Control"])
+    opened.value.get_by_role("heading", name="Teams", exact=True).wait_for()
+    assert page.locator(".hero").is_visible()
+    # Someone who has signed out is offered the way back in.
+    page.context.clear_cookies()
+    page.evaluate("localStorage.clear(), sessionStorage.clear()")
+    page.goto(page.url.split("?")[0] + "?workspace=1")
+    page.get_by_role("alert").wait_for()
+    page.get_by_role("button", name="Sign in").click()
+    page.get_by_role("heading", name="Sign in to Negotiate!").wait_for()
+    print("Links and sign-in OK")

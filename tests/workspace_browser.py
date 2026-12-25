@@ -33,7 +33,7 @@ with sync_playwright() as pw:
     field("title").fill("Test the workspace")
     page.locator("form button[type=submit]").click()
     page.get_by_text("Test the workspace", exact=True).wait_for()
-    click("Registration")
+    page.locator("nav a", has_text="Registration").click()
     click("Add competitor")
     field("name").fill("New Player")
     # Leaving a changed form asks first, and never closes it by accident.
@@ -66,7 +66,7 @@ with sync_playwright() as pw:
         "Activity",
         "Settings",
     ]:
-        page.locator("nav button", has_text=text).click()
+        page.locator("nav a", has_text=text).click()
         page.locator("h1", has_text=text).wait_for()
         print(text)
         if text == "Board":
@@ -87,12 +87,12 @@ with sync_playwright() as pw:
     field("autoAdvance").check()
     click("Save settings")
     page.get_by_text("Test Society", exact=True).first.wait_for()
-    click("Draw & schedule")
+    page.locator("nav a", has_text="Draw & schedule").click()
     page.locator(".match").first.click()
     click("Edit match")
     click("Save & draft notices")
     page.locator(".modal").wait_for(state="hidden")
-    click("Scoring")
+    page.locator("nav a", has_text="Scoring").click()
     # Unsent scores survive closing the sheet, and focus returns to its button.
     opener = page.locator("td .btn").first
     opener.focus()
@@ -124,7 +124,7 @@ with sync_playwright() as pw:
         item.fill("Feedback")
     click("Submit scores")
     page.locator(".modal").wait_for(state="hidden")
-    click("Results")
+    page.locator("nav a", has_text="Results").click()
     page.get_by_text("6", exact=True).first.wait_for()
     # A judge on a phone keeps a part-finished sheet after a reload.
     state = page.evaluate(
@@ -164,7 +164,7 @@ with sync_playwright() as pw:
         p.wait_for_function("name => document.title.startsWith(name + ' · ')", arg=name)
 
     def open_page(p, name):
-        p.locator("nav button", has_text=name).click()
+        p.locator("nav a", has_text=name).click()
         at(p, name)
 
     open_page(page, "Teams")

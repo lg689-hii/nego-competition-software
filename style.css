@@ -195,7 +195,10 @@ h4 {
   font-weight: 650;
   margin: 29px 13px 10px;
 }
-nav button {
+nav a {
+  display: flex;
+  align-items: center;
+  text-decoration: none;
   width: 100%;
   height: 40px;
   margin: 1.5px 0;
@@ -207,23 +210,23 @@ nav button {
   font-size: 13.7px;
   font-weight: 495;
 }
-nav button svg {
+nav a svg {
   width: 18px;
   height: 18px;
 }
-nav button:hover,
+nav a:hover,
 .icon:hover,
 .option:hover,
 .up:hover,
 .task:hover {
   background: #f0eff7;
 }
-nav button.active {
+nav a.active {
   background: #ebe7fc;
   color: #694ae1;
   font-weight: 620;
 }
-nav button small {
+nav a small {
   margin-left: auto;
   background: #edeafa;
   color: var(--accent-text);
@@ -883,6 +886,17 @@ p.problem {
     display: none;
   }
 }
+nav a:hover {
+  color: inherit;
+  text-decoration: none;
+}
+.naming {
+  display: grid;
+  gap: 9px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
 .nowrap {
   white-space: nowrap;
 }
@@ -1189,7 +1203,7 @@ footer {
   }
 }
 @media (max-height: 820px) and (min-width: 900px) {
-  nav button {
+  nav a {
     height: 35px;
   }
   h4 {
@@ -1590,7 +1604,7 @@ form.broadcast {
   border-radius: 0;
 }
 @media (min-height: 800px) {
-  nav button {
+  nav a {
     height: 36px;
   }
   h4 {
@@ -1657,7 +1671,7 @@ form.broadcast {
   color: #eeeef8;
 }
 [data-theme="dark"]
-  :is(.icon, .stat strong, nav button, header b, .add, time, .switch span + b) {
+  :is(.icon, .stat strong, nav a, header b, .add, time, .switch span + b) {
   color: #dcdce7;
 }
 [data-theme="dark"] time.due {
@@ -1690,8 +1704,8 @@ form.broadcast {
     .up:hover,
     .task:hover,
     .icon:hover,
-    nav button:hover,
-    nav button.active,
+    nav a:hover,
+    nav a.active,
     tr:hover
   ) {
   background: #363446;

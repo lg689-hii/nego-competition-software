@@ -6,10 +6,6 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 
 | Severity | Problem | Evidence |
 |---|---|---|
-| 2 | "Save as template" replaces the message being written | It now warns first, but the message cannot be kept and saved in one step |
-| 2 | After signing out, Back shows an owner sign-in message with no form | Found in review |
-| 2 | "Open competition pack" in the meeting room takes the owner to the marketplace | Source: the link has no workspace address |
-| 1 | Navigation items are buttons, so a screen cannot be opened in a new tab from the sidebar | Source |
 
 ### Questions for the owner
 
@@ -316,3 +312,19 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Review of cycles 14 to 16:** the reviewer kept all three. The withdrawal message contradicted itself, a dropped connection cleared a half-typed sign-in key, and a link revoked during an outage kept saying "No connection". All are fixed. Pages also refresh when someone returns to the tab.
 
 **Still uncertain:** the meeting toolbar needs a sideways swipe on phones, as before, and people may miss "Scores" and "Help".
+
+## Cycle 19 · 25 December 2026 · Small dead ends
+
+**Problem and severity:** 2. Saving a template opened a second window and threw away the message being written. After signing out, Back led to "sign in as the workspace owner" with no way to do it. "Open competition pack" in a meeting took the owner to the public marketplace. Menu items could not be opened in a second tab, which organisers need when they run several screens.
+
+**Evidence before:** these were the last items in the backlog. The first two had been performed in earlier reviews and the others were read in the source.
+
+**Guidance used:** [NN/g heuristics 3 and 7](https://www.nngroup.com/articles/ten-usability-heuristics/) (control, efficiency) and the [ARIA link pattern](https://www.w3.org/WAI/ARIA/apg/patterns/link/).
+
+**Change:** a template is named and saved inside the message window, which says when it replaces another. The signed-out page has "Sign in". The pack link opens the owner's workspace. Menu items are real links with the same order and names, so Ctrl or Cmd and click opens a new tab.
+
+**Alternatives rejected:** saving unfinished messages automatically, because they can hold personal details on a shared computer.
+
+**Evidence after:** `tests/forms_browser.py` saves a template, opens a menu item in a new tab and follows the sign-in button. Three older scripts looked for menu buttons. They now look for links with the same names, and check the same things as before.
+
+**Still uncertain:** the pack link for an owner was checked in the source, not in a live meeting.

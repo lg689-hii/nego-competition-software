@@ -94,7 +94,7 @@ def audit(width, height, theme, out):
             page.screenshot(path=out / f"{width}-{theme}-{slug}.png")
 
         def visit(name):
-            item = page.locator("nav button", has_text=name).first
+            item = page.locator("nav a", has_text=name).first
             if not item.is_visible():
                 page.get_by_role("button", name="Toggle sidebar").click()
             item.click()

@@ -1055,6 +1055,14 @@ function App() {
               />
             </Form>
           )}
+        {err &&
+          fault.current !== "passing" &&
+          !location.hash &&
+          params.has("workspace") && (
+            <Btn primary onClick={() => location.assign("/?auth=signin")}>
+              Sign in
+            </Btn>
+          )}
         {err && fault.current !== "passing" && (
           <Btn
             onClick={() => {
@@ -1220,17 +1228,24 @@ function App() {
                     {[0, 6].includes(i) && (
                       <h4>{i ? "Operations" : "Competition"}</h4>
                     )}
-                    <button
+                    <a
                       className={screen === name ? "active" : ""}
                       aria-current={screen === name ? "page" : undefined}
-                      onClick={() => go(name)}
+                      href={pageUrl(name)}
+                      // Leave Ctrl, Cmd, Shift and middle clicks to the
+                      // browser, which opens the screen in a new tab.
+                      onClick={(ev) => {
+                        if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+                        ev.preventDefault();
+                        go(name);
+                      }}
                     >
                       <I />
                       {name}
                       {name === "Communications" && e.drafts?.length > 0 && (
                         <small>{e.drafts.length}</small>
                       )}
-                    </button>
+                    </a>
                   </React.Fragment>
                 ),
               )}
@@ -4000,7 +4015,22 @@ function compose() {
   show("New message", <Composer />, true);
 }
 function Composer() {
-  const [body, set] = useState("");
+  const [body, set] = useState(""),
+    [naming, name] = useState(null),
+    [problem, setProblem] = useState("");
+  // Saved here rather than in a second window, so the message is kept.
+  async function saveTemplate() {
+    if (!naming.trim()) return setProblem("Enter a name for the template.");
+    try {
+      await request({ op: "template", name: naming.trim(), body });
+      await reload();
+      name(null);
+      setProblem("");
+      toast("Template saved. Your message is still here.");
+    } catch (err) {
+      setProblem(err.message);
+    }
+  }
   return (
     <Form submit="Prepare drafts" onSave={(d) => run({ op: "compose", ...d })}>
       <Field
@@ -4035,21 +4065,46 @@ function Composer() {
           "{first_name} {partner_name} {partner_email} {event} {slot} {meeting_link} {judge_names} {brief_release} {link} · {if:solo}Text{end} · conditions include partner, judge and weekday names in lowercase."
         }
       </small>
-      <Btn
-        onClick={() =>
-          body
-            ? openForm(
-                "Save template",
-                "template",
-                [["name", "Template name"]],
-                {},
-                { body },
-              )
-            : toast("Enter a message first")
-        }
-      >
-        Save as template
-      </Btn>
+      {naming === null ? (
+        <Btn onClick={() => (body ? name("") : toast("Enter a message first"))}>
+          Save as template
+        </Btn>
+      ) : (
+        <div className="naming">
+          <label>
+            Template name
+            {problem && (
+              <span className="problem" role="alert">
+                {problem}
+              </span>
+            )}
+            <input
+              autoFocus
+              value={naming}
+              onChange={(ev) => name(ev.target.value)}
+              onKeyDown={(ev) => {
+                if (ev.key !== "Enter") return;
+                ev.preventDefault();
+                saveTemplate();
+              }}
+            />
+          </label>
+          {naming.trim() in e.templates && (
+            <small>This replaces the template that has this name.</small>
+          )}
+          <div className="actions">
+            <Btn onClick={saveTemplate}>Save template</Btn>
+            <Btn
+              onClick={() => {
+                name(null);
+                setProblem("");
+              }}
+            >
+              Do not save
+            </Btn>
+          </div>
+        </div>
+      )}
     </Form>
   );
 }
