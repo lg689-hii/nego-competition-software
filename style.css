@@ -3,7 +3,14 @@
     14px "Inter Variable",
     sans-serif;
   color: #232432;
-  --muted: #767988;
+  /* Text colours meet 4.5:1 on every light surface they are used on. */
+  --muted: #666978;
+  --ok: #0f7355;
+  --ok-bg: #def7ee;
+  --warn: #8f5605;
+  --warn-bg: #fff2d9;
+  --danger: #b23c42;
+  --danger-bg: #ffebeb;
   --line: #e6e6ec;
   --purple: #6b4be5;
   --side: 238px;
@@ -163,7 +170,7 @@ nav {
   padding-bottom: 24px;
 }
 h4 {
-  color: #90919f;
+  color: var(--muted);
   font-size: 10.5px;
   text-transform: uppercase;
   letter-spacing: 0.085em;
@@ -304,6 +311,9 @@ header b {
 }
 .btn,
 .search {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-size: 13px;
   font-weight: 530;
   line-height: 18px;
@@ -332,7 +342,7 @@ header .btn {
   justify-content: flex-start;
   padding: 6px 9px;
   background: #fafafc;
-  color: #8b8c99;
+  color: var(--muted);
   font-weight: 420;
   border-color: var(--line);
 }
@@ -395,7 +405,7 @@ main {
   white-space: nowrap;
 }
 .pill {
-  color: #187c60;
+  color: var(--ok);
   gap: 6px;
   background: #d6f5e8;
   border: 1px solid #c5eedf;
@@ -552,25 +562,25 @@ footer {
 }
 time {
   font-size: 12px;
-  color: #707180;
+  color: var(--muted);
   width: 68px;
   text-align: right;
   margin-right: 3px;
 }
 .due {
-  color: #e15e57;
+  color: var(--danger);
 }
 .red {
-  background: #ffebeb;
-  color: #c54a4f;
+  background: var(--danger-bg);
+  color: var(--danger);
 }
 .orange {
-  background: #fff2d9;
-  color: #aa6a0a;
+  background: var(--warn-bg);
+  color: var(--warn);
 }
 .green {
-  background: #def7ee;
-  color: #138563;
+  background: var(--ok-bg);
+  color: var(--ok);
 }
 .purple {
   background: #eeeaff;
@@ -655,13 +665,13 @@ table {
 th,
 td {
   padding: 14px 17px;
-  border-bottom: 1px solid #eeeef4;
+  border-bottom: 1px solid var(--line);
   line-height: 1.5;
   vertical-align: middle;
 }
 th {
   background: #f9f9fc;
-  color: #737482;
+  color: var(--muted);
   font-size: 12px;
   font-weight: 590;
   white-space: nowrap;
@@ -672,7 +682,7 @@ tr:last-child td {
 td .actions {
   flex-wrap: nowrap;
 }
-tr:hover td {
+tr:hover {
   background: #fcfbff;
 }
 td .btn {
@@ -680,25 +690,132 @@ td .btn {
   padding: 5px 10px;
   font-size: 12px;
 }
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: #19163254;
-  display: grid;
-  place-items: center;
-  z-index: 10;
-  padding: 14px;
-}
 .modal {
   background: white;
-  width: min(480px, 100%);
+  color: inherit;
+  border: 0;
+  padding: 0;
+  width: min(480px, 100% - 28px);
+  max-width: none;
   box-shadow: 0 15px 80px #23193e25;
   border-radius: 15px;
   max-height: 92dvh;
   overflow: auto;
+  /* Keep a focused or invalid field clear of the sticky header. */
+  scroll-padding: 84px 0 24px;
+}
+/* Below this width a table would scroll and hide its buttons. Paper keeps the
+   table, because a printed page is this narrow too. */
+@media screen and (max-width: 760px) {
+  .cards,
+  .cards tbody {
+    display: block;
+  }
+  /* Empty cells stay for screen readers, or later cells shift columns. */
+  .cards thead,
+  .cards td:empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .cards tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .cards tr:last-child {
+    border-bottom: 0;
+  }
+  .cards td {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .cards .on-phone-wide {
+    flex: 1 1 100%;
+  }
+  .cards .on-phone-fill {
+    flex: 1 1 calc(100% - 44px);
+    font-weight: 570;
+  }
+  .cards td:first-child.on-phone-wide {
+    font-weight: 570;
+  }
+  .cards small {
+    font-weight: 400;
+  }
+  .cards .on-phone-end {
+    margin-left: auto;
+  }
+  .cards .on-phone-label::before {
+    content: attr(data-label) " ";
+    color: var(--muted);
+  }
+  /* Screen readers already hear the column header. */
+  @supports (content: "x" / "") {
+    .cards .on-phone-label::before {
+      content: attr(data-label) " " / "";
+    }
+  }
+  .cards td .actions {
+    flex-wrap: wrap;
+  }
+  .cards td .icon + .icon {
+    margin-left: -8px;
+  }
+  .cards td .btn {
+    max-width: 100%;
+    white-space: normal;
+    text-align: left;
+  }
+  .cards td :is(.btn, .icon, .link) {
+    min-height: 36px;
+  }
+  .cards td .icon {
+    width: 36px;
+  }
+}
+.modal::backdrop {
+  background: #19163254;
 }
 .modal.wide {
-  width: min(680px, 100%);
+  width: min(680px, 100% - 28px);
+}
+.modal h2:focus,
+main h1:focus {
+  outline: none;
+}
+.leaving {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 22px;
+  background: #fff2d9;
+  color: #232432;
+  border-top: 1px solid var(--line);
+}
+.leaving b {
+  flex: 1 1 160px;
+}
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  justify-content: space-between;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  margin-bottom: 16px;
 }
 .modal .cardhead {
   position: sticky;
@@ -734,10 +851,14 @@ textarea {
   font-weight: 420;
   min-width: 0;
 }
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 input:focus,
 select:focus,
 textarea:focus {
-  outline: 2px solid #dcd5ff;
+  outline: 2px solid #8362ef;
   border-color: #957ef0;
 }
 textarea {
@@ -826,7 +947,7 @@ footer {
   text-align: center;
   place-items: center;
   gap: 16px;
-  color: #888799;
+  color: var(--muted);
   padding: 42px 12px;
 }
 .portal {
@@ -886,8 +1007,21 @@ footer {
 .score {
   justify-content: space-between;
 }
+.score > div {
+  flex: 1;
+  min-width: 0;
+}
 .score input {
-  width: 90px;
+  width: 78px;
+}
+.score > span {
+  width: 58px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.total {
+  margin: 0;
+  text-align: right;
 }
 .message {
   white-space: pre-wrap;
@@ -1148,10 +1282,12 @@ footer {
   .fold header > *:not(:first-child) {
     display: none;
   }
-  .overlay {
-    padding: 7px;
+  .leaving b {
+    flex-basis: 100%;
   }
-  .modal {
+  .modal,
+  .modal.wide {
+    width: calc(100% - 14px);
     max-height: 96dvh;
   }
   input,
@@ -1268,15 +1404,15 @@ input[type="color"] {
   overflow-wrap: anywhere;
 }
 .month button.todo {
-  background: #dff5ee;
-  color: #117d63;
+  background: var(--ok-bg);
+  color: var(--ok);
 }
 .month button.deadline {
   background: #ffead9;
   color: #a5500e;
 }
 .month .dim {
-  color: #a7a5b1;
+  color: var(--muted);
   background: #f9f9fc;
 }
 .broadcast input {
@@ -1286,11 +1422,8 @@ input[type="color"] {
   width: min(545px, 100%);
   height: 100dvh;
   max-height: 100dvh;
-  justify-self: end;
+  margin-right: 0;
   border-radius: 0;
-}
-.overlay:has(.drawer) {
-  padding: 0;
 }
 @media (min-height: 800px) {
   nav button {
@@ -1352,6 +1485,13 @@ input[type="color"] {
   :is(.icon, .stat strong, nav button, header b, .add, time, .switch span + b) {
   color: #dcdce7;
 }
+[data-theme="dark"] time.due {
+  color: #ff9d98;
+}
+[data-theme="dark"] .leaving {
+  background: #43361c;
+  color: #fff2d9;
+}
 [data-theme="dark"] .hero {
   background-color: #28243b;
   background-blend-mode: soft-light;
@@ -1370,7 +1510,7 @@ input[type="color"] {
     .icon:hover,
     nav button:hover,
     nav button.active,
-    tr:hover td
+    tr:hover
   ) {
   background: #363446;
   color: white;
@@ -1378,7 +1518,7 @@ input[type="color"] {
 [data-theme="dark"] :is(.up, .task, .add) {
   border-color: var(--line);
 }
-[data-theme="dark"] :is(.work, .portal, .modal) .link {
+[data-theme="dark"] :is(.work, .portal, .modal) :is(.link, legend) {
   color: #bfafff;
 }
 [data-theme="dark"] .vc-panel {

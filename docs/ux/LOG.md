@@ -1,0 +1,91 @@
+# UX improvement log
+
+Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity uses the [NN/g scale](https://www.nngroup.com/articles/how-to-rate-the-severity-of-usability-problems/) from 0 to 4. These are expert reviews against the local demo, not user research.
+
+## Open backlog
+
+| Severity | Problem | Evidence |
+|---|---|---|
+| 2 | Server errors appear in a temporary toast, not beside the field | Duplicate email on the registration form |
+| 2 | Optional registration fields are not marked | Registration form |
+| 2 | A reload clears a part-filled registration form | Performed at 390 px |
+| 2 | "Save as template" replaces the message being written | It now warns first, but the message cannot be kept and saved in one step |
+| 2 | Leaving Settings discards unsaved changes without warning | Performed on Settings |
+| 2 | After signing out, Back shows an owner sign-in message with no form | Found in review |
+| 2 | "Open competition pack" in the meeting room takes the owner to the marketplace | Source: the link has no workspace address |
+| 1 | Navigation items are buttons, so a screen cannot be opened in a new tab from the sidebar | Source |
+| 2 | A society's custom accent colour can make buttons and links unreadable | `#ffd400` gives 1.43:1 on Create. See the question below |
+| 2 | Input borders are faint | 1.34:1 in light mode, 1.65 to 1.89:1 in dark mode |
+| 1 | Communications and Registration scroll sideways slightly at 320 px | 35 px and 4 px, found in review |
+| 1 | In dark mode, calendar days outside the month look the same as days in it | Found in review |
+| 1 | Font sizes drift, with many under 12 px | 22 pixel sizes across the stylesheets |
+
+### Questions for the owner
+
+- Should Accord reject a brand accent that is too pale for white button text, or keep the colour and switch to dark text? Rejecting is simpler but changes what the settings API accepts.
+
+## Cycle 1 · 24 December 2026 · Unsent scores are no longer lost
+
+**Problem and severity:** 4. A judge scoring on a phone lost the whole sheet by pressing Escape, tapping outside it, choosing Close or reloading. Nothing warned them. An independent reviewer also rated it 4.
+
+**Evidence before:** all four actions were performed at 390 px and every value was empty afterwards. Score inputs had no accessible name. Focus stayed on the page behind the dialog.
+
+**Guidance used:** [NN/g heuristics 3 and 5](https://www.nngroup.com/articles/ten-usability-heuristics/) (user control, error prevention) and the [ARIA modal dialog pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) (focus moves in, stays in and returns).
+
+**Change:** dialogs use the native `<dialog>` element. Leaving an edited form asks first. Score sheets keep a draft in session storage, shared by the judge's page and the meeting room. Scores are labelled, show their maximum and add up as the judge types. A submitted sheet is described as final before it is sent.
+
+**Alternatives rejected:** a warning alone, because it does not survive a reload or a dropped meeting. Local storage, because it would leave confidential scores on a shared computer after the tab closes. Saving drafts to the server, because it changes the API and stored data.
+
+**Evidence after:** values survive all four actions. Axe nodes at 1280 px light fell from 510 to 413, but most of that is the page behind a dialog becoming inert, not better contrast. The review found two faults in the first version, both fixed: a rubric change could move a restored score to another criterion, and "Discard draft" had no undo.
+
+**Still uncertain, needs real users:** whether judges trust a draft that lives only in one tab, and whether they reopen the emailed link in a new tab, where it will not appear.
+
+## Cycle 2 · 24 December 2026 · Every workspace screen has an address
+
+**Problem and severity:** 3. Reload always returned to Overview and Back left the site. During live events, coming back from a meeting lobby dropped the organiser on Overview instead of Live control. Nobody could send a colleague a link to a screen. An independent reviewer also rated it 3.
+
+**Evidence before:** each case was performed at 1280 px. The tab title was the same on all 16 screens.
+
+**Guidance used:** [NN/g heuristics 1 and 3](https://www.nngroup.com/articles/ten-usability-heuristics/) (visible status, user control) and WCAG 2.2 criteria [2.4.2 Page Titled and 2.4.3 Focus Order](https://www.w3.org/WAI/WCAG22/quickref/).
+
+**Change:** screens use `?page=`, and private staff tokens stay in the fragment. The title names the screen, focus moves to its heading and the sidebar marks the current page. Back closes an open dialog first. Leaving the site with an edited dialog triggers the browser's own warning. Leaving a lobby returns to the screen it was opened from.
+
+**Alternatives rejected:** path addresses such as `/judges`, because they need server routing changes. Fragment addresses, because the fragment already holds private access tokens.
+
+**Evidence after:** reload, Back, Forward and leaving a lobby all return to the right screen, for owners and helper links. The review found that the phone sidebar stayed open on Back and that a lobby visit cost an extra Back press. Both are fixed.
+
+**Still uncertain, needs real users:** when a dialog is the first thing opened after arriving, Back leaves the site after the browser's warning instead of closing the dialog.
+
+## Cycle 3 · 24 December 2026 · Text is readable and controls are named on every screen
+
+**Problem and severity:** 3. Anyone who had chosen dark mode met a sign-up dialog with near-black text on a near-black background. Secondary text and status labels also fell below the accessibility minimum on every light screen. An independent reviewer rated it 3, driven by the sign-up dialog.
+
+**Evidence before:** the dialog heading was 1.28:1. Main secondary text was 4.32:1, green status labels 4.08:1 and sidebar headings 2.94:1, against a minimum of 4.5:1. The audit counted 510 failing nodes at 1280 px light across 25 views.
+
+**Guidance used:** WCAG 2.2 criteria [1.4.3 Contrast, 2.1.1 Keyboard, 2.5.3 Label in Name, 2.5.8 Target Size and 4.1.2 Name, Role, Value](https://www.w3.org/WAI/WCAG22/quickref/).
+
+**Change:** seven stray greys became one token, and status colours became named pairs. The public site always uses its light palette. Filters, wide tables, the calendar and meeting controls have names and keyboard access. Meeting buttons now use the same words on screen and for screen readers, and Send is large enough to tap. `tests/ux_audit.py` fails on any automated WCAG A or AA violation.
+
+**Alternatives rejected:** a dark version of the public site, because the illustrations and cards have no dark design. Changing each failing element alone, because the stray colours were the cause.
+
+**Evidence after:** zero automated violations across 29 views, at two widths and in both themes. The review found that a zero count hid several faults, including an overdue colour that never applied and a meeting room the audit never opened. Those were fixed and the audit now covers the meeting room and an empty calendar.
+
+**Still uncertain:** automated checks find only some accessibility problems. No screen reader was used, and the match dialog and disabled states were not checked.
+
+## Cycle 4 · 24 December 2026 · Tables become cards on a phone
+
+**Problem and severity:** 3. An organiser on a phone could not see most row actions, such as editing a competitor or joining a room, without discovering that the table scrolled sideways. Match names wrapped to about eight lines.
+
+**Evidence before:** at 390 px, 256 controls sat outside the Registration table, 48 on Judges, 48 on Live control and 32 on Teams. Up to 309 px of a table was hidden.
+
+**Guidance used:** WCAG 2.2 criteria [1.4.10 Reflow and 1.3.1 Info and Relationships](https://www.w3.org/WAI/WCAG22/quickref/).
+
+**Change:** up to 760 px, the shared `table()` shows each row as a card. Each table says which columns need a label and which take a full line. The table roles stay in place for assistive technology. Buttons in cards are at least 36 px high. Draft message checkboxes now say whose message they select.
+
+**Alternatives rejected:** a fixed first column, because actions would still be hidden. Hiding less important columns, because organisers would lose data. A separate phone list for each screen, because twelve tables would each need two versions.
+
+**Evidence after:** no table hides a control or scrolls at 320, 390 or 700 px. Average Scoring rows fell from 262 to 125 px and Live control from 267 to 212 px. Registration rows grew from 73 to 122 px, so that page is longer. The browser test and the audit both fail if controls are hidden again.
+
+**Review:** the reviewer found that long judge names overflowed, that printed pages turned into cards, and that hidden empty cells shifted columns for screen readers. All three were fixed and tested.
+
+**Still uncertain:** checked in Chromium only, with no real phone or screen reader. Whether organisers find the longer Registration list slower is a question for real users.

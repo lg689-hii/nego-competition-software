@@ -8,7 +8,7 @@ import {
   Sun,
   Moon,
 } from "lucide-react";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   LayoutDashboard,
@@ -53,12 +53,13 @@ import Papa from "papaparse";
 import "@fontsource-variable/inter";
 import "./style.css";
 import Marketplace from "./Marketplace";
+import { scoreDraft } from "./drafts";
 const params = new URLSearchParams(location.search);
 const isMarket =
   !location.hash &&
   !["meeting", "workspace", "billing", "demo"].some((k) => params.has(k));
 
-let e, go, show, close, toast, run, reload, openForm, copyLink;
+let e, go, show, close, dismiss, toast, run, reload, openForm, copyLink;
 const nav = {
   Overview: LayoutDashboard,
   Registration: ClipboardList,
@@ -77,6 +78,29 @@ const nav = {
   Activity: Activity,
   Settings: Settings,
 };
+// Each workspace screen has its own address, so reload, Back and shared links
+// work. Private staff links keep their token in the fragment.
+const slug = (name) => name.toLowerCase().replace(/[^a-z]+/g, "-");
+const helperPages = Object.keys(nav).filter((_, i) =>
+  [0, 1, 2, 3, 4, 6].includes(i),
+);
+const canOpen = (name) => e?.role !== "Helper" || helperPages.includes(name);
+function currentPage() {
+  const query = new URLSearchParams(location.search);
+  if (query.has("billing")) return "Billing";
+  return (
+    Object.keys(nav).find((name) => slug(name) === query.get("page")) ||
+    "Overview"
+  );
+}
+function pageUrl(name) {
+  const query = new URLSearchParams(location.search);
+  query.delete("billing");
+  if (!location.hash && !query.has("demo")) query.set("workspace", "1");
+  query.set("page", slug(name));
+  return "/?" + query + location.hash;
+}
+let address = location.href;
 const headers = () => ({
   "X-Accord": "1",
   "X-Base": location.origin,
@@ -89,6 +113,10 @@ async function request(data, path, blob = false) {
     headers: { ...headers(), "Content-Type": "application/json" },
     method: data ? "POST" : "GET",
     body: data ? JSON.stringify(data) : undefined,
+  }).catch(() => {
+    throw Error(
+      "Could not reach Negotiate! Check your connection and try again.",
+    );
   });
   if (!r.ok)
     throw Object.assign(
@@ -235,9 +263,19 @@ function Field({
     </label>
   );
 }
-function Form({ children, onSave, submit = "Save", cancel = true }) {
+// Set `draft` when the caller keeps unsent values itself, so leaving is safe.
+function Form({
+  children,
+  onSave,
+  submit = "Save",
+  cancel = true,
+  draft = false,
+  ...props
+}) {
   return (
     <form
+      data-draft={draft || undefined}
+      {...props}
       onSubmit={async (ev) => {
         ev.preventDefault();
         const f = ev.currentTarget;
@@ -256,7 +294,11 @@ function Form({ children, onSave, submit = "Save", cancel = true }) {
     >
       {children}
       <footer>
-        {cancel && <Btn onClick={close}>Cancel</Btn>}
+        {cancel && (
+          <Btn onClick={() => dismiss()}>
+            {cancel === true ? "Cancel" : cancel}
+          </Btn>
+        )}
         <Btn type="submit" primary>
           {submit}
         </Btn>
@@ -264,28 +306,67 @@ function Form({ children, onSave, submit = "Save", cancel = true }) {
     </form>
   );
 }
-function table(cols, rows) {
+// Keyboard users can reach the area only when there is something to scroll.
+function Scroll({ label, children }) {
+  const ref = useRef();
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    const watch = new ResizeObserver(() =>
+      setWide(el.scrollWidth > el.clientWidth),
+    );
+    watch.observe(el);
+    watch.observe(el.firstElementChild);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className="scroll"
+      {...(wide && { tabIndex: 0, role: "region", "aria-label": label })}
+    >
+      {children}
+    </div>
+  );
+}
+// On a phone each row becomes a card (see `.cards` in style.css). `phone` says
+// how a column appears there: "wide" takes a full line, "fill" shares a line,
+// "plain" needs no label, "end" holds actions. Other columns show their label.
+// Explicit roles keep the table meaning when CSS changes the display type.
+function table(cols, rows, phone = {}) {
+  const kind = (i) =>
+    phone[i] ||
+    (i === 0 ? "wide" : ["", "Actions"].includes(cols[i]) ? "end" : "label");
   return rows.length ? (
-    <div className="scroll">
-      <table>
-        <thead>
-          <tr>
-            {cols.map((x) => (
-              <th key={x}>{x}</th>
+    <Scroll label={cols.find(Boolean) + " table"}>
+      <table className="cards" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            {cols.map((x, i) => (
+              <th key={i} role="columnheader">
+                {x}
+              </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {rows.map((r, i) => (
-            <tr key={i}>
+            <tr key={i} role="row">
               {r.map((v, j) => (
-                <td key={j}>{v}</td>
+                <td
+                  key={j}
+                  role="cell"
+                  className={"on-phone-" + kind(j)}
+                  data-label={cols[j]}
+                >
+                  {v}
+                </td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
+    </Scroll>
   ) : (
     <Empty>No entries yet</Empty>
   );
@@ -312,6 +393,90 @@ function Card({ title, actions, children, cls = "" }) {
     </section>
   );
 }
+function Modal({ title, wide, status, children }) {
+  const ref = useRef();
+  // The last field changed, and what to do if the user discards the change.
+  const edited = useRef(null);
+  const [leaving, setLeaving] = useState(null);
+  dismiss = (next = close) =>
+    edited.current ? setLeaving(() => next) : next();
+  // A layout effect closes the dialog before React removes it, which lets the
+  // browser return focus to the control that opened it.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    // `close` changes on every render, so remove the same function we add.
+    const closed = close;
+    el.showModal();
+    (el.querySelector("[data-focus]") || el.querySelector("h2")).focus();
+    el.addEventListener("close", closed);
+    // Back or reload can leave the site, where the dialog cannot ask first.
+    window.onbeforeunload = (ev) => {
+      if (edited.current) ev.preventDefault();
+    };
+    return () => {
+      window.onbeforeunload = null;
+      el.removeEventListener("close", closed);
+      el.close();
+    };
+  }, []);
+  const drawer =
+    /Edit team|Edit competitor|Edit judge|Edit task|Edit match|Move or edit/.test(
+      title,
+    );
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="modal-title"
+      className={"modal" + (wide ? " wide" : "") + (drawer ? " drawer" : "")}
+      onCancel={(ev) => {
+        if (ev.target !== ev.currentTarget) return;
+        ev.preventDefault();
+        dismiss();
+      }}
+      onInput={(ev) => {
+        if (ev.target.form && !ev.target.form.dataset.draft) {
+          edited.current = ev.target;
+          setLeaving(null);
+        }
+      }}
+      onMouseDown={(ev) => {
+        const box = ev.currentTarget.getBoundingClientRect();
+        if (
+          ev.target === ev.currentTarget &&
+          (ev.clientX < box.left ||
+            ev.clientX > box.right ||
+            ev.clientY < box.top ||
+            ev.clientY > box.bottom)
+        )
+          dismiss();
+      }}
+    >
+      <div className="cardhead">
+        <h2 id="modal-title" tabIndex={-1}>
+          {title}
+        </h2>
+        <Icon title="Close" icon={X} onClick={() => dismiss()} />
+      </div>
+      <div className="content">{children}</div>
+      {leaving && (
+        <div className="leaving" role="alert">
+          <b>Discard your changes?</b>
+          <Btn
+            autoFocus
+            onClick={() => {
+              edited.current.focus();
+              setLeaving(null);
+            }}
+          >
+            Keep editing
+          </Btn>
+          <Btn onClick={() => leaving()}>Discard</Btn>
+        </div>
+      )}
+      {status}
+    </dialog>
+  );
+}
 function badge(label, color = "purple") {
   return <span className={"tag " + color}>{label}</span>;
 }
@@ -324,6 +489,7 @@ function confirmAction(title, text, data) {
   );
 }
 function selectEvent(id) {
+  window.onbeforeunload = null;
   localStorage.event = id;
   location.assign("/?workspace=1");
 }
@@ -380,7 +546,8 @@ function SearchBox() {
       <input
         placeholder="Find a page, person, task or round"
         value={q}
-        autoFocus
+        data-focus
+        aria-label="Search workspace"
         onChange={(ev) => set(ev.target.value)}
       />
       {rows
@@ -487,9 +654,7 @@ function App() {
     localStorage.theme = theme;
   }, [theme]);
   const [data, setData] = useState(),
-    [page, setPage] = useState(
-      location.search.includes("billing=") ? "Billing" : "Overview",
-    ),
+    [page, setPage] = useState(currentPage),
     [modal, setModal] = useState(),
     [note, setNote] = useState(""),
     [busy, setBusy] = useState(false),
@@ -497,8 +662,14 @@ function App() {
     [err, setErr] = useState("");
   e = data;
   close = () => setModal(null);
-  show = (title, body, wide = false) => setModal({ title, body, wide });
+  show = (title, body, wide = false) => {
+    const next = () => setModal({ title, body, wide });
+    if (modal) dismiss(next);
+    else next();
+  };
   go = (x) => {
+    if (x !== page) history.pushState(null, "", pageUrl(x));
+    address = location.href;
     setPage(x);
     close();
     if (innerWidth < 900) setFold(false);
@@ -515,7 +686,6 @@ function App() {
       "--purple",
       result.accent || "#6b4be5",
     );
-    document.title = (result.brand || "Negotiate!") + " · " + result.name;
     const seen = localStorage.getItem(
       "notifications." + result.id + "." + result.who,
     );
@@ -580,21 +750,41 @@ function App() {
     reload()
       .then(() => {
         if (location.search === "?billing=success" && !location.hash) {
-          history.replaceState(null, "", "/");
+          history.replaceState(null, "", pageUrl("Billing"));
+          address = location.href;
           run({ op: "refreshBilling" });
         }
       })
       .catch((err) => setErr(err.message));
     window.onhashchange = () => location.reload();
     function keys(ev) {
-      if (ev.key === "Escape") close();
+      const open = document.querySelector("dialog.modal[open]");
+      if (ev.key === "Escape" && open) {
+        // Chromium skips the cancel event on a repeated Escape.
+        ev.preventDefault();
+        dismiss();
+      }
       if ((ev.ctrlKey || ev.metaKey) && ev.key === "k" && e && admin()) {
         ev.preventDefault();
+        if (open) return;
         show("Search", <SearchBox />);
       }
     }
+    function onBack() {
+      if (innerWidth < 900) setFold(false);
+      if (document.querySelector("dialog.modal[open]")) {
+        // Back closes an open dialog first, as people expect on a phone.
+        history.pushState(null, "", address);
+        dismiss();
+        return;
+      }
+      address = location.href;
+      setPage(currentPage());
+    }
     window.addEventListener("keydown", keys);
+    window.addEventListener("popstate", onBack);
     return () => {
+      window.removeEventListener("popstate", onBack);
       window.removeEventListener("keydown", keys);
       window.removeEventListener("pageshow", onPage);
     };
@@ -610,6 +800,28 @@ function App() {
     const t = setInterval(() => reload().catch(() => {}), 15000);
     return () => clearInterval(t);
   }, [page, modal, busy, data]);
+  const staff = data && (admin() || e.role === "Helper");
+  const screen = canOpen(page) ? page : "Overview";
+  const shown = useRef();
+  useEffect(() => {
+    if (!data) return;
+    document.title = [
+      new URLSearchParams(location.search).has("meeting")
+        ? "Meeting"
+        : staff && screen,
+      e.name,
+      e.brand || "Negotiate!",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    // Tell screen readers about a new screen by moving focus to its heading.
+    if (staff && shown.current && shown.current !== screen) {
+      const heading = document.querySelector("main h1");
+      heading?.setAttribute("tabindex", "-1");
+      heading?.focus({ preventScroll: true });
+    }
+    shown.current = screen;
+  }, [data, screen]);
   if (isMarket) return <Marketplace request={request} Brand={Brand} />;
   if (!data)
     return (
@@ -650,8 +862,18 @@ function App() {
   const meetingId = new URLSearchParams(location.search).get("meeting");
   if (meetingId) {
     const match = e.matches?.find((m) => m.id === meetingId);
-    const leave = () =>
-      location.replace(location.hash ? "/" + location.hash : "/?workspace=1");
+    const leave = () => {
+      // Go back when this tab opened the lobby, so history gains no duplicate.
+      const joined = sessionStorage.joined === meetingId;
+      sessionStorage.removeItem("joined");
+      if (joined && history.length > 1) return history.back();
+      const from = new URLSearchParams(location.search).get("page");
+      const query = new URLSearchParams({
+        ...(!location.hash && { workspace: "1" }),
+        ...(from && { page: from }),
+      }).toString();
+      location.replace("/" + (query && "?" + query) + location.hash);
+    };
     if (
       !match ||
       !["Judge", "Competitor", "Organiser"].includes(e.role) ||
@@ -701,8 +923,7 @@ function App() {
     Activity: History,
     Settings: Config,
   };
-  const Screen = screens[page];
-  const staff = admin() || e.role === "Helper";
+  const Screen = screens[screen];
   const alerts = staff
     ? [
         ...(e.warnings || []).map((w) => [w.text, w.page]),
@@ -732,6 +953,17 @@ function App() {
           : []),
       ]
     : [];
+  // An open dialog makes the rest of the page inert, so show status inside it.
+  const status = (
+    <>
+      {busy && <div className="busy">Saving…</div>}
+      {note && (
+        <div className="toast" role="status">
+          {note}
+        </div>
+      )}
+    </>
+  );
   return (
     <>
       {staff ? (
@@ -740,7 +972,7 @@ function App() {
             <a
               href="/"
               style={{ color: "inherit" }}
-              aria-label="Explore competitions"
+              aria-label={(e.brand || "Negotiate!") + " · Explore competitions"}
             >
               <Brand />
             </a>
@@ -757,13 +989,14 @@ function App() {
             </button>
             <nav>
               {Object.entries(nav).map(([name, I], i) =>
-                !admin() && ![0, 1, 2, 3, 4, 6].includes(i) ? null : (
+                !canOpen(name) ? null : (
                   <React.Fragment key={name}>
                     {[0, 6].includes(i) && (
                       <h4>{i ? "Operations" : "Competition"}</h4>
                     )}
                     <button
-                      className={page === name ? "active" : ""}
+                      className={screen === name ? "active" : ""}
+                      aria-current={screen === name ? "page" : undefined}
                       onClick={() => go(name)}
                     >
                       <I />
@@ -807,7 +1040,7 @@ function App() {
               <span className="divider" />
               <span className="crumb">Workspace</span>
               <ChevronRight size={15} className="crumb" />
-              <b>{page}</b>
+              <b>{screen}</b>
               <div className="spacer" />
               {admin() && (
                 <button
@@ -823,6 +1056,7 @@ function App() {
                   onClick={async () => {
                     await request({}, "/api/logout");
                     localStorage.removeItem("event");
+                    sessionStorage.clear();
                     location.replace("/");
                   }}
                 >
@@ -878,7 +1112,7 @@ function App() {
             <a
               href="/"
               style={{ color: "inherit" }}
-              aria-label="Explore competitions"
+              aria-label={(e.brand || "Negotiate!") + " · Explore competitions"}
             >
               <Brand />
             </a>
@@ -908,40 +1142,12 @@ function App() {
           <Portal />
         </div>
       )}
-      {modal && (
-        <div
-          className="overlay"
-          onMouseDown={(ev) => {
-            if (ev.target === ev.currentTarget) close();
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className={
-              "modal " +
-              (modal.wide ? "wide" : "") +
-              (/Edit team|Edit competitor|Edit judge|Edit task|Edit match|Move or edit/.test(
-                modal.title,
-              )
-                ? " drawer"
-                : "")
-            }
-            key={modal.title}
-          >
-            <div className="cardhead">
-              <h2>{modal.title}</h2>
-              <Icon title="Close" icon={X} onClick={close} />
-            </div>
-            <div className="content">{modal.body}</div>
-          </div>
-        </div>
-      )}
-      {busy && <div className="busy">Saving…</div>}
-      {note && (
-        <div className="toast" role="status">
-          {note}
-        </div>
+      {modal ? (
+        <Modal key={modal.title} {...modal} status={status}>
+          {modal.body}
+        </Modal>
+      ) : (
+        status
       )}
     </>
   );
@@ -1004,7 +1210,7 @@ function task(t = {}) {
       onSave={(d) => run({ op: "task", id: t.id, ...d })}
       submit={t.id ? "Save changes" : "Add task"}
     >
-      <Field name="title" label="Task name" value={t.title} autoFocus />
+      <Field name="title" label="Task name" value={t.title} data-focus />
       <Field name="owner" label="Assignee" value={t.owner || "SJ"} />
       <div className="two">
         <Field
@@ -1036,8 +1242,8 @@ function listingDialog() {
     e.listed ? "Manage listing" : "List competition",
     <>
       <p>
-        These details will be visible to anyone visiting Negotiate!. Only include
-        public information.
+        These details will be visible to anyone visiting Negotiate!. Only
+        include public information.
       </p>
       <h3>{e.name}</h3>
       <p>
@@ -1682,6 +1888,7 @@ function People({ judges = false }) {
             </div>
           ),
         ]),
+        { 1: "plain", 2: "plain", 3: "plain" },
       )}
     </Page>
   );
@@ -1781,6 +1988,7 @@ function Teams() {
             ),
           ];
         }),
+        { 1: "plain", 3: "plain" },
       )}
     </Page>
   );
@@ -1808,7 +2016,16 @@ function Join({ m }) {
   )
     return null;
   return (
-    <a className="btn primary" href={"/?meeting=" + m.id + location.hash}>
+    <a
+      className="btn primary"
+      onClick={() => (sessionStorage.joined = m.id)}
+      href={
+        "/?meeting=" +
+        m.id +
+        (admin() ? "&page=" + slug(currentPage()) : "") +
+        location.hash
+      }
+    >
       <Video size={16} />
       Join meeting
     </a>
@@ -2060,6 +2277,7 @@ function Draw() {
                     {table(
                       ["Room", "Venue", "Capacity"],
                       e.rooms.map((r) => [r.name, r.venue, r.capacity]),
+                      { 1: "plain" },
                     )}
                     <Form
                       submit="Add room"
@@ -2113,7 +2331,11 @@ function Draw() {
       }
     >
       <div className="toolbar">
-        <select value={filter} onChange={(ev) => set(ev.target.value)}>
+        <select
+          aria-label="Round"
+          value={filter}
+          onChange={(ev) => set(ev.target.value)}
+        >
           <option value="">All rounds</option>
           {rounds().map((r) => (
             <option key={r}>{r}</option>
@@ -2351,7 +2573,7 @@ function CalendarView() {
         </>
       }
     >
-      <div className="scroll">
+      <Scroll label="Month calendar">
         <div className="month">
           {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((k) => (
             <b key={k}>{k}</b>
@@ -2373,7 +2595,7 @@ function CalendarView() {
             );
           })}
         </div>
-      </div>
+      </Scroll>
     </Page>
   );
 }
@@ -2428,7 +2650,11 @@ function Live() {
       }
     >
       <div className="toolbar">
-        <select value={filter} onChange={(ev) => set(ev.target.value)}>
+        <select
+          aria-label="Slot"
+          value={filter}
+          onChange={(ev) => set(ev.target.value)}
+        >
           <option value="">All slots</option>
           {e.slots.map((s) => (
             <option key={s.id} value={s.id}>
@@ -2514,6 +2740,7 @@ function Live() {
                 </div>,
               ];
             }),
+            { 1: "wide", 2: "plain", 3: "plain" },
           )}
         </>
       )}
@@ -2592,6 +2819,7 @@ function Insights() {
               x.scored + " / " + x.matches,
               x.average ?? "—",
             ]),
+            { 1: "plain" },
           )}
         </>
       )}
@@ -2721,6 +2949,7 @@ function files(rows) {
         onClick={() => download(b.url, b.name)}
       />,
     ]),
+    { 1: "wide" },
   );
 }
 function Briefs() {
@@ -2742,7 +2971,12 @@ function Briefs() {
   );
 }
 function Rubric() {
-  const [rows, set] = useState(e.rubric);
+  const [rows, update] = useState(e.rubric);
+  const set = (ev, next) => {
+    // Adding or removing a row is an edit, although it fires no input event.
+    ev.currentTarget.dispatchEvent(new Event("input", { bubbles: true }));
+    update(next);
+  };
   return (
     <Form
       onSave={(d) =>
@@ -2774,91 +3008,176 @@ function Rubric() {
               required={false}
             />
           </div>
-          <Btn icon={Trash2} onClick={() => set(rows.filter((x) => x !== r))}>
+          <Btn
+            icon={Trash2}
+            onClick={(ev) =>
+              set(
+                ev,
+                rows.filter((x) => x !== r),
+              )
+            }
+          >
             Remove
           </Btn>
         </fieldset>
       ))}
       <Btn
         icon={Plus}
-        onClick={() => set([...rows, { key: Date.now(), max: 10 }])}
+        onClick={(ev) => set(ev, [...rows, { key: Date.now(), max: 10 }])}
       >
         Criterion
       </Btn>
     </Form>
   );
 }
-function sheet(m, j) {
+function ScoreSheet({ m, j }) {
   const old = m.sheets?.[j];
-  show(
-    "Score sheet · " + slot(m.slot).round,
-    <Form
-      submit="Submit scores"
-      onSave={(d) =>
-        run({
-          op: "score",
-          id: m.id,
-          judge: j,
-          notes: d.notes,
-          scores: Object.fromEntries(
-            m.teams.map((k) => [
-              k,
-              {
-                values: e.rubric.map((_, i) => d[k + i]),
-                deduction: d[k + "d"],
-                feedback: d[k + "f"],
-              },
-            ]),
-          ),
-        })
-      }
-    >
-      {m.teams.map((k) => (
-        <fieldset key={k}>
-          <legend>{m.names?.[k] || team(k)}</legend>
-          {e.rubric.map((r, i) => (
-            <div key={i} className="score">
-              <div>
-                {r.part} · {r.name}
-                <small>{r.description}</small>
-              </div>
-              <Field
-                name={k + i}
-                type="number"
-                min="0"
-                max={r.max}
-                step=".5"
-                placeholder={"/ " + r.max}
-                value={old?.scores[k].values[i]}
-              />
-            </div>
-          ))}
-          <Field
-            name={k + "d"}
-            type="number"
-            label="Ethics deduction"
-            min="0"
-            value={old?.scores[k].deduction || 0}
-          />
-          <Field
-            name={k + "f"}
-            type="textarea"
-            label="Feedback"
-            required={e.feedback}
-            value={old?.scores[k].feedback}
-          />
-        </fieldset>
-      ))}
-      <Field
-        name="notes"
-        type="textarea"
-        label="Private organiser notes"
-        required={false}
-        value={old?.notes}
-      />
-    </Form>,
-    true,
+  const draft = scoreDraft(e, m.id, j, old);
+  const [saved, setSaved] = useState(draft.read);
+  const [discarded, setDiscarded] = useState(null);
+  const submitted = Object.fromEntries(
+    m.teams.flatMap((k) => [
+      ...e.rubric.map((_, i) => [k + i, old?.scores[k].values[i]]),
+      [k + "d", old?.scores[k].deduction || 0],
+      [k + "f", old?.scores[k].feedback],
+    ]),
   );
+  const initial = { ...submitted, notes: old?.notes, ...saved };
+  const add = (values) =>
+    Object.fromEntries(
+      m.teams.map((k) => [
+        k,
+        e.rubric.reduce((n, _, i) => n + Number(values[k + i] || 0), 0) -
+          Number(values[k + "d"] || 0),
+      ]),
+    );
+  const [totals, setTotals] = useState(() => add(initial));
+  const max = e.rubric.reduce((n, r) => n + r.max, 0);
+  const fill = (values) => {
+    if (values) draft.write(values);
+    else draft.clear();
+    setSaved(values);
+    setTotals(add({ ...submitted, ...values }));
+  };
+  return (
+    <>
+      <div className="notice">
+        <span role="status">
+          {saved
+            ? "Your unsent scores have been restored."
+            : discarded
+              ? "Draft discarded."
+              : "Unsent scores stay in this browser tab until you submit them."}
+        </span>
+        {(saved || discarded) && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setDiscarded(saved ? draft.read() : null);
+              fill(saved ? null : discarded);
+            }}
+          >
+            {saved ? "Discard draft" : "Undo"}
+          </button>
+        )}
+      </div>
+      <Form
+        key={saved ? "draft" : "sheet"}
+        submit="Submit scores"
+        cancel="Finish later"
+        draft
+        onInput={(ev) => {
+          setTotals(add(draft.save(ev.currentTarget)));
+          setDiscarded(null);
+        }}
+        onSave={async (d) => {
+          const done = await run({
+            op: "score",
+            id: m.id,
+            judge: j,
+            notes: d.notes,
+            scores: Object.fromEntries(
+              m.teams.map((k) => [
+                k,
+                {
+                  values: e.rubric.map((_, i) => d[k + i]),
+                  deduction: d[k + "d"],
+                  feedback: d[k + "f"],
+                },
+              ]),
+            ),
+          });
+          if (done) draft.clear();
+        }}
+      >
+        {m.teams.map((k) => (
+          <fieldset key={k}>
+            <legend>{m.names?.[k] || team(k)}</legend>
+            {e.rubric.map((r, i) => (
+              <div key={i} className="score">
+                <div>
+                  <label htmlFor={k + i}>
+                    {r.part} · {r.name}
+                  </label>
+                  <small id={k + i + "-help"}>{r.description}</small>
+                </div>
+                <input
+                  id={k + i}
+                  name={k + i}
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  max={r.max}
+                  step=".5"
+                  required
+                  aria-describedby={k + i + "-help " + k + i + "-max"}
+                  defaultValue={initial[k + i]}
+                />
+                <span id={k + i + "-max"}>out of {r.max}</span>
+              </div>
+            ))}
+            <Field
+              name={k + "d"}
+              type="number"
+              label="Ethics deduction"
+              min="0"
+              value={initial[k + "d"]}
+            />
+            <p className="total">
+              Total{" "}
+              <b>
+                {totals[k]} / {max}
+              </b>
+            </p>
+            <Field
+              name={k + "f"}
+              type="textarea"
+              label={"Feedback" + (e.feedback ? "" : " (optional)")}
+              required={e.feedback}
+              value={initial[k + "f"]}
+            />
+          </fieldset>
+        ))}
+        <Field
+          name="notes"
+          type="textarea"
+          label="Private organiser notes (optional)"
+          required={false}
+          value={initial.notes}
+        />
+        {!admin() && (
+          <small>
+            Scores are final once submitted. Contact the organiser to correct
+            them.
+          </small>
+        )}
+      </Form>
+    </>
+  );
+}
+function sheet(m, j) {
+  show("Score sheet · " + slot(m.slot).round, <ScoreSheet m={m} j={j} />, true);
 }
 function Scoring() {
   const [missing, set] = useState(false);
@@ -2950,6 +3269,7 @@ function Scoring() {
             <Btn onClick={() => run({ op: "chase", id: m.id })}>Remind</Btn>
           ),
         ]),
+        { 1: "plain", 2: "plain" },
       )}
     </Page>
   );
@@ -2996,7 +3316,11 @@ function Results() {
     >
       {e.roundResults && (
         <div className="toolbar">
-          <select value={r} onChange={(ev) => set(ev.target.value)}>
+          <select
+            aria-label="Round"
+            value={r}
+            onChange={(ev) => set(ev.target.value)}
+          >
             <option value="">All rounds</option>
             {rounds().map((x) => (
               <option key={x}>{x}</option>
@@ -3013,6 +3337,7 @@ function Results() {
           t.best,
           <b>{t.points}</b>,
         ]),
+        { 0: "plain", 1: "fill" },
       )}
     </Page>
   );
@@ -3156,6 +3481,7 @@ function Communications() {
           !sent && (
             <input
               type="checkbox"
+              aria-label={"Select message to " + m.email}
               checked={ids.includes(m.id)}
               onChange={(ev) =>
                 pick(
@@ -3171,6 +3497,7 @@ function Communications() {
           badge(sent ? "Accepted" : "Draft", sent ? "green" : "orange"),
           <Btn onClick={() => preview([m])}>Preview</Btn>,
         ]),
+        { 0: "plain", 1: "fill", 2: "wide", 3: "plain" },
       )}
     </Page>
   );
@@ -3181,6 +3508,7 @@ function History() {
       {table(
         ["Date", "Activity"],
         e.activity.map((a) => [a.time.replace("T", " "), a.text]),
+        { 0: "plain", 1: "wide" },
       )}
     </Page>
   );
@@ -3286,6 +3614,7 @@ function Config() {
               <Btn onClick={() => run({ op: "revoke", id: x.id })}>Revoke</Btn>
             </div>,
           ]),
+          { 1: "plain", 2: "end" },
         )}
       <Form
         onSave={(d) =>
@@ -3499,7 +3828,11 @@ function Portal() {
                   disabled={m.submitted}
                   onClick={() => sheet(m, p.id)}
                 >
-                  {m.submitted ? "Submitted" : "Score sheet"}
+                  {m.submitted
+                    ? "Submitted"
+                    : scoreDraft(e, m.id, p.id).read()
+                      ? "Continue score sheet"
+                      : "Score sheet"}
                 </Btn>
               </>
             )}
@@ -3515,6 +3848,7 @@ function Portal() {
         table(
           ["Part", "Criterion", "Max", "Description"],
           e.rubric.map((r) => [r.part, r.name, r.max, r.description]),
+          { 0: "plain", 1: "fill", 3: "wide" },
         )}
       {e.results && <Results />}
     </>
