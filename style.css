@@ -14,6 +14,7 @@
   --line: #e6e6ec;
   --purple: #6b4be5;
   --side: 238px;
+  --page: #fff;
   letter-spacing: -0.015em;
 }
 * {
@@ -798,6 +799,13 @@ main h1:focus {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .nowrap {
   white-space: nowrap;
 }
@@ -805,6 +813,18 @@ main h1:focus {
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+/* Keep Save in reach while a long page form has unsaved changes. */
+form.changed > footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  background: var(--page);
+}
+html:has(form.changed) {
+  scroll-padding-bottom: 84px;
 }
 .trouble {
   margin: 17px 0;
@@ -1508,6 +1528,7 @@ form.broadcast {
   }
 }
 [data-theme="dark"] {
+  --page: #16161f;
   --line: #393946;
   --muted: #acacbe;
   color-scheme: dark;

@@ -101,6 +101,30 @@ function pageUrl(name) {
   return "/?" + query + location.hash;
 }
 let address = location.href;
+// True while a page form, such as Settings, holds changes that are not saved.
+let unsaved = false;
+function leaveSafely(next) {
+  if (!unsaved) return next();
+  show(
+    "Leave without saving?",
+    <>
+      <p>Your changes on this page have not been saved.</p>
+      <footer>
+        <Btn data-focus onClick={() => close()}>
+          Keep editing
+        </Btn>
+        <Btn
+          onClick={() => {
+            unsaved = false;
+            next();
+          }}
+        >
+          Leave without saving
+        </Btn>
+      </footer>
+    </>,
+  );
+}
 const headers = () => ({
   "X-Accord": "1",
   "X-Base": location.origin,
@@ -270,6 +294,7 @@ function Form({
   submit = "Save",
   cancel = true,
   draft = false,
+  note,
   ...props
 }) {
   return (
@@ -294,6 +319,7 @@ function Form({
     >
       {children}
       <footer>
+        {note && <small role="status">{note}</small>}
         {cancel && (
           <Btn onClick={() => dismiss()}>
             {cancel === true ? "Cancel" : cancel}
@@ -669,6 +695,10 @@ function App() {
     else next();
   };
   go = (x) => {
+    if (x !== page && unsaved) {
+      if (innerWidth < 900) setFold(false);
+      return leaveSafely(() => go(x));
+    }
     if (x !== page) history.pushState(null, "", pageUrl(x));
     address = location.href;
     setPage(x);
@@ -786,12 +816,25 @@ function App() {
         dismiss();
         return;
       }
+      if (unsaved) {
+        // Stay here until the person decides, then go back for real.
+        history.pushState(null, "", address);
+        return leaveSafely(() => {
+          close();
+          history.back();
+        });
+      }
       address = location.href;
       setPage(currentPage());
     }
+    function onLeave(ev) {
+      if (unsaved) ev.preventDefault();
+    }
     window.addEventListener("keydown", keys);
     window.addEventListener("popstate", onBack);
+    window.addEventListener("beforeunload", onLeave);
     return () => {
+      window.removeEventListener("beforeunload", onLeave);
       window.removeEventListener("popstate", onBack);
       window.removeEventListener("keydown", keys);
       window.removeEventListener("pageshow", onPage);
@@ -2651,10 +2694,53 @@ function CalendarView() {
   );
 }
 
+const roomCount = (n) => n + (n === 1 ? " connected room" : " connected rooms");
+function Announcement({ text, reach, where, sent }) {
+  const done = useRef([]);
+  const [error, fail] = useState(""),
+    [sending, setSending] = useState(false);
+  async function send() {
+    if (sending) return;
+    // A retry after a failure must not repeat the text in rooms that had it.
+    const left = reach.current.filter((id) => !done.current.includes(id));
+    if (!left.length && !done.current.length)
+      return fail("No rooms are connected now, so nothing was sent.");
+    setSending(true);
+    try {
+      for (let i = 0; i < left.length; i += 40) {
+        const ids = left.slice(i, i + 40);
+        await request({ ids, action: "broadcast", text }, "/api/operations");
+        done.current.push(...ids);
+      }
+      sent();
+      close();
+      toast("Announcement sent to " + roomCount(done.current.length));
+    } catch (err) {
+      fail(
+        err.message +
+          (done.current.length
+            ? ` It reached ${roomCount(done.current.length)}. Send again to reach the rest.`
+            : " Nothing was sent."),
+      );
+      setSending(false);
+    }
+  }
+  return (
+    <Form submit={sending ? "Sending…" : "Send now"} onSave={send}>
+      <blockquote>{text}</blockquote>
+      <small>
+        {where} · {roomCount(reach.current.length)} at the moment. People who
+        join later will not see it.
+      </small>
+      {error && <p role="alert">{error}</p>}
+    </Form>
+  );
+}
 function Live() {
   const [filter, set] = useState(""),
     [states, update] = useState({}),
     [text, write] = useState(""),
+    [checked, check] = useState(false),
     [error, fail] = useState("");
   const matches = e.matches.filter((m) => !filter || m.slot === filter);
   async function control(action, ids = matches.map((m) => m.id)) {
@@ -2667,53 +2753,53 @@ function Live() {
         update((x) => ({ ...x, ...snapshot }));
       }
       fail("");
-      return true;
+      check(true);
     } catch (err) {
       fail(err.message);
     }
   }
+  const occupied = (r) => !!r && (r.online || 0) + (r.waiting || 0) > 0;
   // One list of rooms in trouble, so nobody has to scan every row for a badge.
-  const trouble = matches
-    .map((m) => {
-      const r = states[m.id] || {};
-      return [
-        m,
-        r.help?.length
-          ? r.help.join(", ") + " asked for help"
-          : r.issues
-            ? "Connection issue"
-            : r.online && !r.judges
-              ? "Waiting for a judge"
-              : "",
-        !!r.help?.length,
-      ];
-    })
-    .filter((row) => row[1])
-    .sort((a, b) => b[2] - a[2]);
+  // It keeps the order rooms arrived in, so buttons stay put as others join.
+  const arrived = useRef([]);
+  const reasons = Object.fromEntries(
+    matches
+      .map((m) => {
+        const r = states[m.id] || {};
+        return [
+          m.id,
+          r.help?.length
+            ? r.help.join(", ") + " asked for help"
+            : r.issues
+              ? "Connection issue"
+              : occupied(r) &&
+                  !r.judges &&
+                  !["Done", "Scored"].includes(m.status)
+                ? "Waiting for a judge"
+                : "",
+        ];
+      })
+      .filter((row) => row[1]),
+  );
+  arrived.current = [
+    ...arrived.current.filter((id) => reasons[id]),
+    ...Object.keys(reasons).filter((id) => !arrived.current.includes(id)),
+  ];
+  const trouble = arrived.current.map((id) => by(e.matches, id));
   const roomName = (m) => m.room || "Room " + (e.matches.indexOf(m) + 1);
-  const rooms = (n) => n + (n === 1 ? " connected room" : " connected rooms");
-  const connected = matches.filter((m) => states[m.id]?.online);
-  // Sending interrupts every room at once, so show the text and reach first.
+  const connected = matches.filter((m) => occupied(states[m.id]));
+  // The dialog reads this when sending, because rooms can come and go meanwhile.
+  const reach = useRef([]);
+  reach.current = connected.map((m) => m.id);
   function announce() {
     show(
-      "Send to " + rooms(connected.length) + "?",
-      <Form
-        submit={"Send to " + rooms(connected.length)}
-        onSave={async () => {
-          const ids = connected.map((m) => m.id);
-          const sent = await control("broadcast", ids);
-          close();
-          if (!sent) return;
-          write("");
-          toast("Announcement sent to " + rooms(ids.length));
-        }}
-      >
-        <blockquote>{text}</blockquote>
-        <small>
-          {filter ? slotNames()[filter] : "All slots"}. People who join later
-          will not see it.
-        </small>
-      </Form>,
+      "Send this announcement?",
+      <Announcement
+        text={text}
+        reach={reach}
+        where={filter ? slotNames()[filter] : "All slots"}
+        sent={() => write("")}
+      />,
     );
   }
   useEffect(() => {
@@ -2785,29 +2871,42 @@ function Live() {
             </Btn>
             <small>
               {connected.length
-                ? "Reaches " + rooms(connected.length) + " in this view"
+                ? "Reaches " + roomCount(connected.length) + " in this view"
                 : "No rooms are connected yet"}
             </small>
           </form>
           {error && <p role="alert">{error}</p>}
           <section className="trouble" aria-label="Rooms needing attention">
-            <h2 role="status">
-              {trouble.length
-                ? trouble.length +
-                  (trouble.length === 1 ? " room needs" : " rooms need") +
-                  " attention"
-                : "No rooms need attention"}
+            <h2>
+              {error
+                ? "Room status is out of date"
+                : trouble.length
+                  ? trouble.length +
+                    (trouble.length === 1 ? " room needs" : " rooms need") +
+                    " attention"
+                  : checked
+                    ? "No rooms need attention"
+                    : "Checking rooms…"}
             </h2>
+            <span role="status" className="sr-only">
+              {trouble
+                .map((m) => roomName(m) + ", " + reasons[m.id])
+                .join(". ")}
+            </span>
             {!!trouble.length && (
               <ul>
-                {trouble.map(([m, reason, help]) => (
+                {trouble.map((m) => (
                   <li key={m.id}>
                     <b>{roomName(m)}</b>
                     <small>{when(slot(m.slot))}</small>
-                    <span>{reason}</span>
+                    {states[m.id].help?.length ? (
+                      <span className="tag red">{reasons[m.id]}</span>
+                    ) : (
+                      <span>{reasons[m.id]}</span>
+                    )}
                     <div className="actions">
                       <Join m={m} />
-                      {help && (
+                      {states[m.id].help?.length > 0 && (
                         <Btn onClick={() => control("resolve", [m.id])}>
                           Mark resolved
                         </Btn>
@@ -3728,6 +3827,16 @@ function Integrations() {
   );
 }
 function Config() {
+  const [changed, setChanged] = useState(false);
+  const mark = (value) => {
+    unsaved = value;
+    setChanged(value);
+  };
+  useEffect(() => () => (unsaved = false), []);
+  // The Save bar appears on the first edit, so lift the field above it.
+  useEffect(() => {
+    if (changed) document.activeElement.scrollIntoView({ block: "nearest" });
+  }, [changed]);
   return (
     <Page
       title="Settings"
@@ -3767,17 +3876,21 @@ function Config() {
           { 1: "plain", 2: "end" },
         )}
       <Form
-        onSave={(d) =>
-          run({
+        className={changed ? "changed" : ""}
+        onInput={() => mark(true)}
+        onSave={async (d) => {
+          const saved = await run({
             op: "settings",
             ...d,
             size: +d.size,
             panel: +d.panel,
             seeds: +d.seeds,
-          })
-        }
+          });
+          if (saved) mark(false);
+        }}
         cancel={false}
         submit="Save settings"
+        note={changed && "You have unsaved changes"}
       >
         <div className="two">
           {Object.entries({

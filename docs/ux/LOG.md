@@ -10,7 +10,6 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 | 2 | Optional registration fields are not marked | Registration form |
 | 2 | A reload clears a part-filled registration form | Performed at 390 px |
 | 2 | "Save as template" replaces the message being written | It now warns first, but the message cannot be kept and saved in one step |
-| 2 | Leaving Settings discards unsaved changes without warning | Performed on Settings |
 | 2 | After signing out, Back shows an owner sign-in message with no form | Found in review |
 | 2 | "Open competition pack" in the meeting room takes the owner to the marketplace | Source: the link has no workspace address |
 | 1 | Navigation items are buttons, so a screen cannot be opened in a new tab from the sidebar | Source |
@@ -130,11 +129,13 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 
 **Guidance used:** [NN/g heuristic 1](https://www.nngroup.com/articles/ten-usability-heuristics/) (visibility of system status) and the project rule that each screen first answers what needs attention.
 
-**Change:** a short list above the table names each room in trouble, its time slot and the reason, with help requests first, and offers "Join meeting" and "Mark resolved". A screen reader hears the count change. The time slot matters because room names repeat across slots.
+**Change:** a short list above the table names each room in trouble, its time slot and the reason, marks help requests in red, and offers "Join meeting" and "Mark resolved". A screen reader hears the count change. The time slot matters because room names repeat across slots.
 
 **Alternatives rejected:** sorting the table, because rows would move under the organiser's finger every five seconds.
 
-**Evidence after:** all rooms in trouble are on the first screen at both widths. `tests/flows_browser.py` checks the order, the time slot and that resolving affects one room.
+**Evidence after:** three simulated rooms in trouble fit on the first screen at both widths. With 16 in trouble the list itself is about 1,500 px long on a phone. `tests/flows_browser.py` checks the list, the time slot and that resolving affects one room.
+
+**Review of cycles 6 and 7:** a reviewer rated two faults 4 and 3. A room of people waiting with no judge was reported as fine, and broadcasts skipped people still waiting to be admitted, who used to receive them. A failed check also claimed that no rooms needed attention, a partly failed broadcast could be repeated, and new rooms moved the buttons. All were fixed in cycle 9's commit.
 
 **Review of cycle 5:** a reviewer found that long names clipped the confirm button on a phone, that rounds with no draw were not mentioned before publishing, that the warning ignored dark mode and that withdrawing was not announced. All were fixed here.
 
@@ -155,3 +156,19 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Evidence after:** `tests/flows_browser.py` repeats the search through a dialog, a theme change and a copied link on both screens.
 
 **Still uncertain:** nothing further known.
+
+## Cycle 9 · 25 December 2026 · Settings are not lost by leaving
+
+**Problem and severity:** 3. Leaving Settings discarded every unsaved change without a word. The form has 24 fields and Save sits below them all, so on a phone it was easy to change a field and leave without seeing it.
+
+**Evidence before:** edited the welcome message, opened Results and came back. The change was gone.
+
+**Guidance used:** [NN/g heuristics 1, 3 and 5](https://www.nngroup.com/articles/ten-usability-heuristics/) and WCAG 2.2 [2.4.11 Focus Not Obscured](https://www.w3.org/WAI/WCAG22/quickref/).
+
+**Change:** after the first edit, a bar with "You have unsaved changes" and Save stays in view, clear of the field being edited. Leaving by the menu, Back, reload or closing the tab asks first.
+
+**Alternatives rejected:** saving each field at once, because a half-typed date or team size would affect a running event.
+
+**Evidence after:** `tests/flows_browser.py` checks the menu, Back, Keep editing, saving and leaving on a phone. The first version let the bar cover the edited field, which the test now prevents.
+
+**Still uncertain:** whether 24 settings should be grouped. That needs organisers to sort them.

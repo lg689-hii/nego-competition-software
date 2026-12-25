@@ -71,8 +71,12 @@ with sync_playwright() as pw:
     sent = []
     rooms = {}
 
+    broken = []
+
     def operations(route):
         body = route.request.post_data_json
+        if body["action"] in broken:
+            return route.fulfill(status=503, json={"detail": "Rooms unavailable."})
         if body["action"] != "inspect":
             sent.append(body)
         route.fulfill(json={k: rooms[k] for k in body["ids"] if k in rooms})
@@ -97,24 +101,39 @@ with sync_playwright() as pw:
     click(page, "Cancel")
     assert announcement.input_value() == "Lunch is at 1"
     click(page, "Broadcast")
-    click(page, "Send to 2 connected rooms")
+    # A failure says so and keeps the text. Rooms that left are not counted.
+    broken.append("broadcast")
+    click(page, "Send now")
+    page.get_by_text("Rooms unavailable. Nothing was sent.").wait_for()
+    broken.clear()
+    # People still waiting to be admitted hear announcements too.
+    rooms[ids[1]] = {"online": 0, "waiting": 4, "judges": 0}
+    click(page, "Send now")
     page.get_by_text("Announcement sent to 2 connected rooms").wait_for()
     assert [(x["ids"], x["text"]) for x in sent] == [(ids[:2], "Lunch is at 1")]
     print("Broadcast OK")
 
-    # Rooms in trouble are listed first, wherever they sit in the table.
-    page.get_by_text("No rooms need attention").wait_for()
-    rooms[ids[12]] = {"online": 2, "judges": 0, "stage": "Negotiation"}
+    # Rooms in trouble are listed above the table, wherever they sit in it.
+    page.get_by_text("1 room needs attention").wait_for()
+    trouble = page.locator(".trouble li")
+    trouble.get_by_text("Waiting for a judge").wait_for()
     rooms[ids[14]] = {"online": 2, "judges": 1, "help": ["Isla Chen"]}
     page.get_by_text("2 rooms need attention").wait_for()
-    first = page.locator(".trouble li").first
-    first.get_by_text("Isla Chen asked for help").wait_for()
+    # A new room joins at the end, so buttons do not move under the cursor.
+    last = trouble.last
+    last.get_by_text("Isla Chen asked for help").wait_for()
     # Room names repeat across slots, so the time tells them apart.
-    first.get_by_text("16 Jan · 11:30").wait_for()
+    last.get_by_text("16 Jan · 11:30").wait_for()
     sent.clear()
-    first.get_by_role("button", name="Mark resolved").click()
-    page.wait_for_function("() => true")
+    with page.expect_response("**/api/operations"):
+        last.get_by_role("button", name="Mark resolved").click()
+    page.wait_for_timeout(100)
     assert [(x["action"], x["ids"]) for x in sent] == [("resolve", [ids[14]])]
+    # A failed check never claims that all is well.
+    broken.append("inspect")
+    visit(page, "live-control")
+    page.get_by_text("Room status is out of date").wait_for()
+    assert not page.get_by_text("No rooms need attention").count()
     print("Rooms needing attention OK")
 
     # Working through a search survives messages, dialogs and theme changes.
@@ -144,6 +163,44 @@ with sync_playwright() as pw:
         click(page, "Clear search")
         assert page.locator("tbody tr").count() == total
     print("Search kept OK")
+
+    # Settings ask before unsaved changes are lost, and Save stays in view.
+    page = start(390, 844)
+    visit(page, "results")
+    click(page, "Toggle sidebar")
+    page.locator("nav button", has_text="Settings").click()
+    welcome = page.locator('[name="welcome"]')
+    welcome.fill("Hello all")
+    page.get_by_text("You have unsaved changes").wait_for()
+    save = page.get_by_role("button", name="Save settings")
+    assert save.bounding_box()["y"] < 844
+    # The bar that holds Save must not cover the field being edited.
+    box = welcome.bounding_box()
+    bar = page.locator("form.changed > footer").bounding_box()
+    assert box["y"] + box["height"] <= bar["y"]
+    page.go_back()
+    page.get_by_text("Leave without saving?").wait_for()
+    click(page, "Keep editing")
+    assert welcome.input_value() == "Hello all" and "page=settings" in page.url
+    page.evaluate("scrollTo(0, 0)")
+    click(page, "Toggle sidebar")
+    page.locator("nav button", has_text="Teams").click()
+    click(page, "Keep editing")
+    # The menu gets out of the way of the form.
+    page.locator("nav").wait_for(state="hidden")
+    save.click()
+    page.get_by_text("You have unsaved changes").wait_for(state="hidden")
+    assert state(page)["welcome"] == "Hello all"
+    welcome.fill("Not wanted")
+    page.evaluate("scrollTo(0, 0)")
+    click(page, "Toggle sidebar")
+    page.locator("nav button", has_text="Teams").click()
+    click(page, "Leave without saving")
+    page.get_by_role("heading", name="Teams", exact=True).wait_for()
+    page.go_back()
+    page.get_by_role("heading", name="Settings", exact=True).wait_for()
+    assert welcome.input_value() == "Hello all"
+    print("Unsaved settings OK")
 
     assert not errors, errors
     browser.close()
