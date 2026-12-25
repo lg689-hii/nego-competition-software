@@ -2644,13 +2644,35 @@ function Live() {
         update((x) => ({ ...x, ...snapshot }));
       }
       fail("");
-      if (action === "broadcast") {
-        write("");
-        toast("Announcement sent to connected rooms");
-      }
+      return true;
     } catch (err) {
       fail(err.message);
     }
+  }
+  const rooms = (n) => n + (n === 1 ? " connected room" : " connected rooms");
+  const connected = matches.filter((m) => states[m.id]?.online);
+  // Sending interrupts every room at once, so show the text and reach first.
+  function announce() {
+    show(
+      "Send to " + rooms(connected.length) + "?",
+      <Form
+        submit={"Send to " + rooms(connected.length)}
+        onSave={async () => {
+          const ids = connected.map((m) => m.id);
+          const sent = await control("broadcast", ids);
+          close();
+          if (!sent) return;
+          write("");
+          toast("Announcement sent to " + rooms(ids.length));
+        }}
+      >
+        <blockquote>{text}</blockquote>
+        <small>
+          {filter ? slotNames()[filter] : "All slots"}. People who join later
+          will not see it.
+        </small>
+      </Form>,
+    );
   }
   useEffect(() => {
     if (!admin()) return;
@@ -2698,22 +2720,33 @@ function Live() {
         <MatchList matches={matches} />
       ) : (
         <>
-          <div className="actions broadcast">
+          <form
+            className="actions broadcast"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              announce();
+            }}
+          >
             <input
               aria-label="Announcement"
               value={text}
               onChange={(ev) => write(ev.target.value)}
-              placeholder="Announcement for all connected rooms in this view"
+              placeholder="Announcement for connected rooms"
               maxLength="600"
             />
             <Btn
               primary
-              disabled={!text.trim() || !matches.length}
-              onClick={() => control("broadcast")}
+              type="submit"
+              disabled={!text.trim() || !connected.length}
             >
               Broadcast
             </Btn>
-          </div>
+            <small>
+              {connected.length
+                ? "Reaches " + rooms(connected.length) + " in this view"
+                : "No rooms are connected yet"}
+            </small>
+          </form>
           {error && <p role="alert">{error}</p>}
           {table(
             ["Room", "Teams", "Status", "Connected", "Time left", "Actions"],

@@ -791,6 +791,13 @@ td .btn {
 main h1:focus {
   outline: none;
 }
+.modal blockquote {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--purple);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .warning {
   display: block;
   margin-bottom: 12px;
@@ -1423,8 +1430,16 @@ input[type="color"] {
   color: var(--muted);
   background: #f9f9fc;
 }
+form.broadcast {
+  flex-direction: row;
+}
 .broadcast input {
-  flex: 1;
+  flex: 1 1 0;
+  width: 0;
+  margin: 0;
+}
+.broadcast small {
+  flex-basis: 100%;
 }
 .modal.drawer {
   width: min(545px, 100%);

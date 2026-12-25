@@ -105,3 +105,19 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Evidence after:** `tests/flows_browser.py` covers both flows. `tests/market_browser.py` now clicks "Remove listing" instead of "Confirm", because the label changed on purpose.
 
 **Still uncertain:** whether organisers want to publish one round at a time. That would change stored data, so it is not attempted here.
+
+## Cycle 6 · 25 December 2026 · Broadcasts show their reach before sending
+
+**Problem and severity:** 3. One click on "Broadcast" interrupted every room in view, with no chance to check the text. If nobody was connected, the page still said "Announcement sent to connected rooms", so an organiser could believe people had been told.
+
+**Evidence before:** performed on the sample event with no meeting open. The success message appeared and Enter in the text box did nothing.
+
+**Guidance used:** [NN/g heuristics 1 and 5](https://www.nngroup.com/articles/ten-usability-heuristics/) (visibility of status, error prevention).
+
+**Change:** the control says how many rooms are connected and is disabled when there are none. Broadcast, or Enter, opens a short check with the text and the number of rooms, and the button reads "Send to 12 connected rooms". It sends only to those rooms.
+
+**Alternatives rejected:** an undo delay, because an urgent notice should not wait and a delivered notice cannot be recalled.
+
+**Evidence after:** `tests/flows_browser.py` checks that nothing is sent before confirmation, that Cancel keeps the text and that only connected rooms receive it.
+
+**Still uncertain:** whether the extra step slows organisers down during a real event.

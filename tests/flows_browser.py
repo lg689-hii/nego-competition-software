@@ -65,5 +65,41 @@ with sync_playwright() as pw:
     assert person["id"] not in [p["id"] for p in state(page)["people"]]
     print("Confirmations OK")
 
+    # A broadcast shows its text and reach, and nothing is sent before that.
+    page = start()
+    sent = []
+    rooms = {}
+
+    def operations(route):
+        body = route.request.post_data_json
+        if body["action"] != "inspect":
+            sent.append(body)
+        route.fulfill(json={k: rooms[k] for k in body["ids"] if k in rooms})
+
+    page.route("**/api/operations", operations)
+    visit(page, "live-control")
+    announcement = page.get_by_label("Announcement")
+    announcement.fill("Lunch is at 1")
+    page.get_by_text("No rooms are connected yet").wait_for()
+    assert page.get_by_role("button", name="Broadcast").is_disabled()
+    ids = [m["id"] for m in state(page)["matches"]]
+    for key in ids[:2]:
+        rooms[key] = {"online": 3, "waiting": 0, "judges": 1, "stage": "Negotiation"}
+    page.get_by_text("Reaches 2 connected rooms").wait_for()
+    # The text box and its button share one line and leave room to type.
+    box = announcement.bounding_box()
+    button = page.get_by_role("button", name="Broadcast").bounding_box()
+    assert box["width"] > 400 and abs(box["y"] - button["y"]) < 12
+    announcement.press("Enter")
+    page.locator("dialog").get_by_text("Lunch is at 1").wait_for()
+    assert not sent
+    click(page, "Cancel")
+    assert announcement.input_value() == "Lunch is at 1"
+    click(page, "Broadcast")
+    click(page, "Send to 2 connected rooms")
+    page.get_by_text("Announcement sent to 2 connected rooms").wait_for()
+    assert [(x["ids"], x["text"]) for x in sent] == [(ids[:2], "Lunch is at 1")]
+    print("Broadcast OK")
+
     assert not errors, errors
     browser.close()
