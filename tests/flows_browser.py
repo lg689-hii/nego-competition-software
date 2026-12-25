@@ -48,6 +48,7 @@ with sync_playwright() as pw:
     visit(page, "results")
     click(page, "Publish results")
     page.get_by_text("16 of 16 matches have no final score yet").wait_for()
+    page.get_by_text("No matches drawn for").wait_for()
     page.get_by_text("You cannot unpublish").wait_for()
     click(page, "Cancel")
     assert not state(page)["published"]
@@ -100,6 +101,21 @@ with sync_playwright() as pw:
     page.get_by_text("Announcement sent to 2 connected rooms").wait_for()
     assert [(x["ids"], x["text"]) for x in sent] == [(ids[:2], "Lunch is at 1")]
     print("Broadcast OK")
+
+    # Rooms in trouble are listed first, wherever they sit in the table.
+    page.get_by_text("No rooms need attention").wait_for()
+    rooms[ids[12]] = {"online": 2, "judges": 0, "stage": "Negotiation"}
+    rooms[ids[14]] = {"online": 2, "judges": 1, "help": ["Isla Chen"]}
+    page.get_by_text("2 rooms need attention").wait_for()
+    first = page.locator(".trouble li").first
+    first.get_by_text("Isla Chen asked for help").wait_for()
+    # Room names repeat across slots, so the time tells them apart.
+    first.get_by_text("16 Jan · 11:30").wait_for()
+    sent.clear()
+    first.get_by_role("button", name="Mark resolved").click()
+    page.wait_for_function("() => true")
+    assert [(x["action"], x["ids"]) for x in sent] == [("resolve", [ids[14]])]
+    print("Rooms needing attention OK")
 
     assert not errors, errors
     browser.close()

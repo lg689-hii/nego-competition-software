@@ -798,6 +798,46 @@ main h1:focus {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.nowrap {
+  white-space: nowrap;
+}
+.modal footer .btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.trouble {
+  margin: 17px 0;
+}
+.trouble h2 {
+  margin: 0;
+  font-size: 14px;
+}
+.trouble ul {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--danger);
+  border-radius: 12px;
+}
+.trouble li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+.trouble li + li {
+  border-top: 1px solid var(--line);
+}
+.trouble .actions {
+  margin-left: auto;
+}
+[data-theme="dark"] .warning {
+  background: #3a2f1c;
+  color: #ffd08a;
+}
 .warning {
   display: block;
   margin-bottom: 12px;

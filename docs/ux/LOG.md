@@ -121,3 +121,21 @@ Kept by the `/improve-ux` command in `.claude/commands/improve-ux.md`. Severity 
 **Evidence after:** `tests/flows_browser.py` checks that nothing is sent before confirmation, that Cancel keeps the text and that only connected rooms receive it.
 
 **Still uncertain:** whether the extra step slows organisers down during a real event.
+
+## Cycle 7 · 25 December 2026 · Rooms needing help come first
+
+**Problem and severity:** 3. During an event an organiser had to scan every row for a small badge. With 16 rooms on a phone, a help request in the tenth match was about 2,000 px down the page.
+
+**Evidence before:** simulated room states for 16 matches. Rooms with a help request, a connection issue and no judge were all below the first screen at 390 px and at 1280 px.
+
+**Guidance used:** [NN/g heuristic 1](https://www.nngroup.com/articles/ten-usability-heuristics/) (visibility of system status) and the project rule that each screen first answers what needs attention.
+
+**Change:** a short list above the table names each room in trouble, its time slot and the reason, with help requests first, and offers "Join meeting" and "Mark resolved". A screen reader hears the count change. The time slot matters because room names repeat across slots.
+
+**Alternatives rejected:** sorting the table, because rows would move under the organiser's finger every five seconds.
+
+**Evidence after:** all rooms in trouble are on the first screen at both widths. `tests/flows_browser.py` checks the order, the time slot and that resolving affects one room.
+
+**Review of cycle 5:** a reviewer found that long names clipped the confirm button on a phone, that rounds with no draw were not mentioned before publishing, that the warning ignored dark mode and that withdrawing was not announced. All were fixed here.
+
+**Still uncertain:** simulated room states were used, not a real event with many rooms.

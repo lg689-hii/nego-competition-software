@@ -835,7 +835,7 @@ function App() {
     return (
       <div className="loading">
         <Brand />
-        {err || "Opening workspace…"}
+        {err ? <p role="alert">{err}</p> : "Opening workspace…"}
         {err && !location.hash && !params.has("workspace") && (
           <Form
             submit="Sign in"
@@ -2371,7 +2371,7 @@ function Draw() {
             onClick={() =>
               confirmAction(
                 "Clear draw?",
-                "All unscored matches and their drafts for this round will be removed.",
+                "Every match in this round and its email drafts will be removed. If any score has been submitted, nothing is cleared.",
                 { op: "clear", round: filter },
                 "Clear " + filter,
               )
@@ -2649,6 +2649,25 @@ function Live() {
       fail(err.message);
     }
   }
+  // One list of rooms in trouble, so nobody has to scan every row for a badge.
+  const trouble = matches
+    .map((m) => {
+      const r = states[m.id] || {};
+      return [
+        m,
+        r.help?.length
+          ? r.help.join(", ") + " asked for help"
+          : r.issues
+            ? "Connection issue"
+            : r.online && !r.judges
+              ? "Waiting for a judge"
+              : "",
+        !!r.help?.length,
+      ];
+    })
+    .filter((row) => row[1])
+    .sort((a, b) => b[2] - a[2]);
+  const roomName = (m) => m.room || "Room " + (e.matches.indexOf(m) + 1);
   const rooms = (n) => n + (n === 1 ? " connected room" : " connected rooms");
   const connected = matches.filter((m) => states[m.id]?.online);
   // Sending interrupts every room at once, so show the text and reach first.
@@ -2748,6 +2767,34 @@ function Live() {
             </small>
           </form>
           {error && <p role="alert">{error}</p>}
+          <section className="trouble" aria-label="Rooms needing attention">
+            <h2 role="status">
+              {trouble.length
+                ? trouble.length +
+                  (trouble.length === 1 ? " room needs" : " rooms need") +
+                  " attention"
+                : "No rooms need attention"}
+            </h2>
+            {!!trouble.length && (
+              <ul>
+                {trouble.map(([m, reason, help]) => (
+                  <li key={m.id}>
+                    <b>{roomName(m)}</b>
+                    <small>{when(slot(m.slot))}</small>
+                    <span>{reason}</span>
+                    <div className="actions">
+                      <Join m={m} />
+                      {help && (
+                        <Btn onClick={() => control("resolve", [m.id])}>
+                          Mark resolved
+                        </Btn>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
           {table(
             ["Room", "Teams", "Status", "Connected", "Time left", "Actions"],
             matches.map((m, i) => {
@@ -2755,7 +2802,7 @@ function Live() {
                 seconds = Math.ceil((r.remaining || 0) / 1000);
               return [
                 <button className="link" onClick={() => matchInfo(m)}>
-                  {m.room || "Room " + (e.matches.indexOf(m) + 1)}
+                  {roomName(m)}
                 </button>,
                 <>
                   {m.teams.map(team).join(" vs ")}
@@ -2765,21 +2812,16 @@ function Live() {
                 </>,
                 <>
                   {status(m, r)}
-                  {r.help?.length > 0 && (
-                    <button
-                      className="link"
-                      onClick={() => control("resolve", [m.id])}
-                    >
-                      {r.help.join(", ")} · Resolve
-                    </button>
-                  )}
+                  {r.help?.length > 0 && <small>{r.help.join(", ")}</small>}
                 </>,
                 <>
                   {r.online || 0} in room<small>{r.waiting || 0} waiting</small>
                 </>,
                 r.online ? (
                   <>
-                    {Math.floor(seconds / 60)}m {Math.abs(seconds % 60)}s
+                    <span className="nowrap">
+                      {Math.floor(seconds / 60)}m {Math.abs(seconds % 60)}s
+                    </span>
                     <small>{r.running ? "Running" : "Paused"}</small>
                   </>
                 ) : (
@@ -3338,7 +3380,16 @@ function Scoring() {
 function Results() {
   const [r, set] = useState(""),
     rows = r ? e.roundResults[r] : e.results,
-    unscored = e.matches?.filter((m) => m.status !== "Scored").length;
+    drawn = e.matches || [],
+    unscored = drawn.filter((m) => m.status !== "Scored").length,
+    undrawn = rounds().filter(
+      (x) => !drawn.some((m) => slot(m.slot).round === x),
+    );
+  const gaps = [
+    unscored &&
+      `${unscored} of ${drawn.length} ${drawn.length === 1 ? "match has" : "matches have"} no final score yet, and will count for no points.`,
+    undrawn.length && "No matches drawn for " + undrawn.join(", ") + ".",
+  ].filter(Boolean);
   return (
     <Page
       title="Results"
@@ -3366,20 +3417,18 @@ function Results() {
                 confirmAction(
                   "Publish results?",
                   <>
-                    {!!unscored && (
-                      <b className="warning">
-                        {unscored} of {e.matches.length}{" "}
-                        {e.matches.length === 1 ? "match has" : "matches have"}{" "}
-                        no final score yet. Those teams will appear with no
-                        points for them.
-                      </b>
+                    {!!gaps.length && (
+                      <b className="warning">{gaps.join(" ")}</b>
                     )}
-                    All {e.people.length} competitors will see the standings and
-                    their anonymous feedback straight away. You cannot unpublish
-                    them. Emails are drafted but not sent.
+                    Competitors, judges and sponsors will see the standings
+                    straight away, and competitors will see their anonymous
+                    feedback. You cannot unpublish them. Emails are drafted but
+                    not sent.
                   </>,
                   { op: "publish" },
-                  unscored ? "Publish incomplete results" : "Publish results",
+                  gaps.length
+                    ? "Publish incomplete results"
+                    : "Publish results",
                   "Results published. Review the email drafts in Communications.",
                 )
               }
