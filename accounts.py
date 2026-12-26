@@ -84,15 +84,28 @@ attempts = OrderedDict()
 codes = OrderedDict()
 
 
-def issue_code(address, key, purpose, hosted=True):
-    """Email a one-time code. Local demo stores return it for on-screen display."""
-    limits(attempts, ("mail", key), 3, 900)
+def mail_ready():
+    return bool(os.getenv("RESEND_API_KEY") and os.getenv("MAIL_FROM"))
+
+
+def on_screen(hosted):
+    """Whether sign-in codes appear on screen instead of being emailed.
+
+    Anyone can then sign in as any address, so a hosted instance needs the
+    explicit ACCORD_SHOW_CODES switch, and configured email always wins.
+    """
+    return not hosted or (os.getenv("ACCORD_SHOW_CODES") == "1" and not mail_ready())
+
+
+def issue_code(address, key, purpose, shown=False):
+    """Email a one-time code, or return it when it is to be shown on screen."""
+    limits(attempts, ("mail", key), 20 if shown else 3, 900)
     code = str(secrets.randbelow(100000000)).zfill(8)
-    if not hosted:
-        codes[(key, purpose)] = (code, time.monotonic() + 600, 5)
+    if shown:
+        keep(key, purpose, code)
         return code
     check(
-        os.getenv("RESEND_API_KEY") and os.getenv("MAIL_FROM"),
+        mail_ready(),
         "The host must configure verification email before opening sign-ups.",
     )
     try:
@@ -102,8 +115,8 @@ def issue_code(address, key, purpose, hosted=True):
             json={
                 "from": os.environ["MAIL_FROM"],
                 "to": [address],
-                "subject": "Your Accord verification code",
-                "text": f"Enter {code} to verify your Accord email. It expires in ten minutes. If you did not request this, ignore this email.",
+                "subject": "Your Negotiate! verification code",
+                "text": f"Enter {code} to verify your Negotiate! email. It expires in ten minutes. If you did not request this, ignore this email.",
             },
             timeout=10,
         ).raise_for_status()
@@ -111,10 +124,14 @@ def issue_code(address, key, purpose, hosted=True):
         raise HTTPException(
             503, "Verification email could not be sent. Please try again later."
         ) from error
+    keep(key, purpose, code)
+    return None
+
+
+def keep(key, purpose, code):
     codes[(key, purpose)] = (code, time.monotonic() + 600, 5)
     if len(codes) > 4096:
         codes.popitem(last=False)
-    return None
 
 
 def verify(key, purpose, code):
@@ -216,7 +233,7 @@ def request_code(key_bytes, a, request, hosted):
     address = email(a.get("email", ""))
     key = digest(key_bytes, address)
     throttle(request, key)
-    shown = issue_code(address, key, "login", hosted)
+    shown = issue_code(address, key, "login", on_screen(hosted))
     return {"sent": True, "devCode": shown} if shown else {"sent": True}
 
 

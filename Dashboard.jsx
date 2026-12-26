@@ -693,7 +693,7 @@ export function Dashboard({ me: initial, request, Brand }) {
           </div>
         )}
         <div className="mk-foot">
-          <b>Accord</b>
+          <b>Negotiate!</b>
           <span>University competition platform</span>
         </div>
       </div>

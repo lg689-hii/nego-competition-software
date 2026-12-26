@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Lock, Send, Download, FileText, Check, Users } from "lucide-react";
+import { scoreDraft } from "./drafts";
 
 export function Chat({ c, channel, select, unread }) {
   const ref = useRef();
@@ -236,10 +237,13 @@ export function Agreement({ c }) {
 
 export function JudgeSheet({ c, event, match }) {
   const [submitted, set] = useState(match.submitted);
+  const draft = scoreDraft(event, match.id, c.me.id);
+  const [saved] = useState(draft.read);
   if (submitted) return <p>Score sheet submitted.</p>;
   return (
     <form
       className="vc-tools"
+      onInput={(ev) => draft.save(ev.currentTarget)}
       onSubmit={async (ev) => {
         ev.preventDefault();
         const d = new FormData(ev.target);
@@ -248,8 +252,8 @@ export function JudgeSheet({ c, event, match }) {
             t,
             {
               values: event.rubric.map((_, i) => Number(d.get(t + i))),
-              feedback: d.get("feedback" + t),
-              deduction: +d.get("deduction" + t),
+              feedback: d.get(t + "f"),
+              deduction: +d.get(t + "d"),
             },
           ]),
         );
@@ -261,13 +265,19 @@ export function JudgeSheet({ c, event, match }) {
             scores,
             notes: d.get("notes"),
           });
+          draft.clear();
           set(true);
         } catch (err) {
           c.warn(err.message);
         }
       }}
     >
-      <small>Only organisers can see your private notes.</small>
+      <small>
+        {saved
+          ? "Your unsent scores have been restored. "
+          : "Unsent scores stay in this browser tab until you submit them. "}
+        Only organisers can see your private notes.
+      </small>
       {match.teams.map((t) => (
         <React.Fragment key={t}>
           <b>{match.names[t]}</b>
@@ -276,10 +286,12 @@ export function JudgeSheet({ c, event, match }) {
               {r.name} · {r.max} points<small>{r.description}</small>
               <input
                 type="number"
+                inputMode="decimal"
                 step=".5"
                 min="0"
                 max={r.max}
                 name={t + i}
+                defaultValue={saved?.[t + i]}
                 required
               />
             </label>
@@ -287,21 +299,25 @@ export function JudgeSheet({ c, event, match }) {
           <label>
             Deduction
             <input
-              name={"deduction" + t}
+              name={t + "d"}
               type="number"
               min="0"
-              defaultValue="0"
+              defaultValue={saved?.[t + "d"] ?? 0}
             />
           </label>
           <label>
             Feedback
-            <textarea name={"feedback" + t} required={event.feedback} />
+            <textarea
+              name={t + "f"}
+              required={event.feedback}
+              defaultValue={saved?.[t + "f"]}
+            />
           </label>
         </React.Fragment>
       ))}
       <label>
         Private notes
-        <textarea name="notes" />
+        <textarea name="notes" defaultValue={saved?.notes} />
       </label>
       <button className="vc-main">Submit scores</button>
     </form>

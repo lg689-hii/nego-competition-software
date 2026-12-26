@@ -60,7 +60,7 @@ def event(name, sample=False):
         "rooms": [],
         "scheduled": [],
         "templates": {
-            "Slot assignment": "Hi {first_name},\n\nYour match is scheduled for {slot}.\nJoin on Accord: {meeting_link}\nVenue: {venue}\nJudges: {judge_names}\n{if:partner}Your partner is {partner_name} ({partner_email}).{end}\nYour pack: {link}",
+            "Slot assignment": "Hi {first_name},\n\nYour match is scheduled for {slot}.\nJoin on Negotiate!: {meeting_link}\nVenue: {venue}\nJudges: {judge_names}\n{if:partner}Your partner is {partner_name} ({partner_email}).{end}\nYour pack: {link}",
             "Judge invitation": "Hi {first_name},\n\nPlease confirm your availability to judge {event}: {link}",
             "Reminder": "Hi {first_name},\n\nA reminder about {event} at {slot}. Please check your pack: {link}",
             "Results": "Hi {first_name},\n\nResults are available for {event}. View them here: {link}",
@@ -398,7 +398,7 @@ def calendar(e, m, base=""):
         [
             "BEGIN:VCALENDAR",
             "VERSION:2.0",
-            "PRODID:-//Accord//Competition//EN",
+            "PRODID:-//Negotiate!//Competition//EN",
             "BEGIN:VEVENT",
             "UID:" + m["id"] + "@accord",
             "DTSTAMP:" + utc(datetime.now(UTC)),
@@ -407,9 +407,9 @@ def calendar(e, m, base=""):
             "SUMMARY:" + escape(e["name"] + " - " + s["round"]),
             "LOCATION:"
             + escape(
-                "Accord video" if not m["room"] else m["room"] + " / Accord video"
+                "Negotiate! video" if not m["room"] else m["room"] + " / Negotiate! video"
             ),
-            "DESCRIPTION:Open your private Accord link to join this match.",
+            "DESCRIPTION:Open your private Negotiate! link to join this match.",
             *(["URL:" + base.rstrip("/") + "/?meeting=" + m["id"]] if base else []),
             "END:VEVENT",
             "END:VCALENDAR",

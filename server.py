@@ -430,7 +430,7 @@ def market(request: Request):
             and {"id": mine["id"], "org": mine["org"], "sample": mine["sample"]},
             demo=not hosted(),
             legacy=bool(os.getenv("ACCORD_OWNER")),
-            recovery=bool(os.getenv("RESEND_API_KEY") and os.getenv("MAIL_FROM")),
+            recovery=accounts.mail_ready(),
             signedIn=bool(accounts.current(c, cipher, request.cookies.get("accord"))),
         )
 
@@ -951,7 +951,7 @@ def action(request: Request, a: dict):
         elif op in ["connect", "disconnect"]:
             check(role == "Organiser", "Organisers only.")
             if op == "connect":
-                check(a["provider"] == "gmail", "Use Accord video rooms.")
+                check(a["provider"] == "gmail", "Use Negotiate! video rooms.")
                 url = providers.begin(e, a["provider"])
                 save(c, e)
                 return {"url": url}

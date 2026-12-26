@@ -99,6 +99,29 @@ class Dashboard(unittest.TestCase):
             r = c.post("/api/auth", json={"email": "a@uni.example", "code": code})
             self.assertEqual(r.status_code, 200, r.text)
 
+    def test_hosted_codes_show_on_screen_only_when_switched_on(self):
+        hosted = {
+            "ACCORD_DEMO": "",
+            "ACCORD_SHOW_CODES": "",
+            "MAIL_FROM": "",
+            "RESEND_API_KEY": "",
+        }
+        ask = lambda who: self.browser().post(
+            "/api/auth", json={"email": who + "@uni.example"}
+        )
+        with (
+            patch.dict(os.environ, hosted),
+            patch("accounts.httpx.post") as mail,
+        ):
+            self.assertEqual(ask("off").status_code, 400)
+            os.environ["ACCORD_SHOW_CODES"] = "1"
+            self.assertRegex(ask("on").json()["devCode"], r"^\d{8}$")
+            mail.assert_not_called()
+            # Configured email wins, so a forgotten switch exposes nothing.
+            os.environ.update(MAIL_FROM="test", RESEND_API_KEY="test")
+            self.assertNotIn("devCode", ask("mail").json())
+            mail.assert_called_once()
+
     def test_invites_dashboard_and_notices(self):
         organiser, event, state = self.host()
         codes = state["invites"]

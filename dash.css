@@ -65,6 +65,11 @@
 .dash [role="alert"] {
   color: #b83852;
 }
+.mk-hint b {
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
 .mk-hint {
   background: #f1eefe;
   border-radius: 8px;

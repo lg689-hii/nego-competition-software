@@ -53,16 +53,22 @@ export default function EmailAuth({ request, intent = "", compact = false }) {
               ? "Sign in to host"
               : "Sign in or register"
           : step === "code"
-            ? "Check your email"
+            ? hint
+              ? "Enter your code"
+              : "Check your email"
             : "What’s your name?"}
       </h2>
       <p>
         {step === "email"
           ? "Enter your email. We’ll send you a code — no password needed."
           : step === "code"
-            ? "Enter the eight-digit code sent to " +
-              address +
-              ". It expires in ten minutes."
+            ? hint
+              ? "Enter the eight-digit code shown below for " +
+                address +
+                ". It expires in ten minutes."
+              : "Enter the eight-digit code sent to " +
+                address +
+                ". It expires in ten minutes."
             : "Organisers and judges will see this name in the competition."}
       </p>
       {step === "email" && (
@@ -128,13 +134,12 @@ export default function EmailAuth({ request, intent = "", compact = false }) {
               autoComplete="one-time-code"
               inputMode="numeric"
               pattern="[0-9]{8}"
-              defaultValue={hint}
               required
             />
           </label>
           {hint && (
             <small className="mk-hint">
-              Local demo · email is not sent, so the code is filled in for you.
+              Test mode · no email is sent. Your code is <b>{hint}</b>
             </small>
           )}
           {error && <p role="alert">{error}</p>}

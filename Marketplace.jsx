@@ -128,7 +128,9 @@ export default function Marketplace({ Brand, request }) {
   const [market, setMarket] = useState(null),
     [error, fail] = useState(""),
     [page, move] = useState(params.get("auth") === "legacy" ? "legacy" : null),
-    [intent, setIntent] = useState(params.has("auth") ? "host" : "");
+    [intent, setIntent] = useState(
+      ["host", "signup"].includes(params.get("auth")) ? "host" : "",
+    );
   const [query, search] = useState(""),
     [mode, filter] = useState(""),
     [kind, setKind] = useState("All"),
@@ -404,7 +406,7 @@ export default function Marketplace({ Brand, request }) {
           </div>
         )}
         <div className="mk-foot">
-          <b>Accord</b>
+          <b>Negotiate!</b>
           <span>University competition platform</span>
           <button onClick={() => move("privacy")}>Privacy &amp; access</button>
           {market?.legacy && (
@@ -497,7 +499,7 @@ export default function Marketplace({ Brand, request }) {
                 deletion.
               </p>
               <p>
-                Accord stores saved event IDs, workspace preferences and
+                Negotiate! stores saved event IDs, workspace preferences and
                 notification read status on this device. Sign-in uses a code
                 sent to your email and a session cookie. Sessions for accounts
                 that host a workspace last one day; other sessions last 30 days.

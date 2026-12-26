@@ -30,6 +30,7 @@ with sync_playwright() as pw:
     def sign_in(page):
         fill(page, "email", email)
         click(page, "Email me a code")
+        fill(page, "code", page.locator(".mk-hint b").inner_text())
         click(page, "Verify and continue")
 
     try:
@@ -56,12 +57,12 @@ with sync_playwright() as pw:
         fill(host, "minutes", "80")
         click(host, "Update slot")
         host.locator(".modal").wait_for(state="hidden")
-        click(host, "Overview")
+        host.locator("nav a", has_text="Overview").click()
         click(host, "List competition")
         fill(host, "summary", "This sample competition is open to law students.")
         host.locator(".modal input[name=open]").check()
         click(host, "Publish listing")
-        host.get_by_text("Listed on Accord", exact=True).wait_for()
+        host.get_by_text("Listed on Negotiate!", exact=True).wait_for()
         print("onboarding, scheduling and publication OK")
         guest.reload()
         guest.get_by_label("Search competitions").fill(nonce)
@@ -80,7 +81,7 @@ with sync_playwright() as pw:
         assert guest.evaluate("document.body.scrollWidth <= innerWidth")
         print("mobile discovery, saved event and registration OK")
         host.reload()
-        click(host, "Registration")
+        host.locator("nav a", has_text="Registration").click()
         host.get_by_text("Visiting Student", exact=True).wait_for()
         click(host, "Sign out")
         host.locator("#sign-in").wait_for()
@@ -88,7 +89,7 @@ with sync_playwright() as pw:
         click(host, "Open workspace")
         click(host, "Manage listing")
         click(host, "Unlist competition")
-        click(host, "Confirm")
+        click(host, "Remove listing")
         host.get_by_text("Private competition", exact=True).wait_for()
         print("host review, sign out, return and unlisting OK")
         assert not errors, errors
