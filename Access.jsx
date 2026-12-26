@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ArrowRight, Mail, TicketCheck } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 // Passwordless sign-in: every sign-in and registration is confirmed with an
 // eight-digit code sent to the email address.
@@ -44,7 +44,6 @@ export default function EmailAuth({ request, intent = "", compact = false }) {
   };
   return (
     <div className={"mk-auth" + (compact ? " compact" : "")} id="sign-in">
-      <span className="mk-stamp">{invite ? <TicketCheck /> : <Mail />}</span>
       <h2>
         {step === "email"
           ? invite
@@ -58,10 +57,9 @@ export default function EmailAuth({ request, intent = "", compact = false }) {
               : "Check your email"
             : "What’s your name?"}
       </h2>
-      <p>
-        {step === "email"
-          ? "Enter your email. We’ll send you a code — no password needed."
-          : step === "code"
+      {step !== "email" && (
+        <p>
+          {step === "code"
             ? hint
               ? "Enter the eight-digit code shown below for " +
                 address +
@@ -70,7 +68,8 @@ export default function EmailAuth({ request, intent = "", compact = false }) {
                 address +
                 ". It expires in ten minutes."
             : "Organisers and judges will see this name in the competition."}
-      </p>
+        </p>
+      )}
       {step === "email" && (
         <form
           onSubmit={(ev) =>
@@ -94,19 +93,19 @@ export default function EmailAuth({ request, intent = "", compact = false }) {
               autoFocus={!compact}
             />
           </label>
-          <label>
-            <span>
-              Invite code <small>(optional)</small>
-            </span>
-            <input
-              name="invite"
-              defaultValue={invite}
-              autoComplete="off"
-              autoCapitalize="characters"
-              maxLength={20}
-              placeholder="ABCD-2345"
-            />
-          </label>
+          {invited() && (
+            <label>
+              Invite code
+              <input
+                name="invite"
+                defaultValue={invite}
+                autoComplete="off"
+                autoCapitalize="characters"
+                maxLength={20}
+                placeholder="ABCD-2345"
+              />
+            </label>
+          )}
           {error && <p role="alert">{error}</p>}
           <button disabled={busy} className="mk-primary">
             {busy ? "Sending…" : "Email me a code"} <ArrowRight size={17} />

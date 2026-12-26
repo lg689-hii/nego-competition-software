@@ -1,42 +1,16 @@
 /* Start-page sign-in card and the member dashboard. */
-.mk-hero.with-auth {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) min(400px, 40%);
-  align-items: center;
-  gap: 24px;
-  padding-right: 4.5%;
-}
-.mk-hero.with-auth .mk-lead p,
-.mk-hero.with-auth .mk-search {
-  max-width: none;
-  width: min(100%, 520px);
-}
 .mk-auth {
-  background: #fff;
   color: #282640;
-  border-radius: 18px;
-  padding: 26px;
-  margin: 28px 0;
-  box-shadow: 0 14px 40px #120e3a55;
 }
 .mk-auth h2 {
-  margin: 0 0 6px;
-  font-size: 21px;
-  letter-spacing: -0.03em;
+  font-size: 17px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
 }
 .mk-auth p {
-  margin: 0;
+  margin: 4px 0 0;
   color: #5e5c74;
   font-size: 13.5px;
-  max-width: none;
-}
-.mk-hero .mk-auth p {
-  color: #5e5c74;
-  margin: 0;
-  max-width: none;
-}
-.mk-auth .mk-stamp {
-  margin-bottom: 12px;
 }
 .mk-auth form {
   display: grid;

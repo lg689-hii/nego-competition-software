@@ -22,8 +22,8 @@ Open http://127.0.0.1:3000. The local Worker serves the UI, video signalling and
 
 - The start page signs people in with their email. Every sign-in is confirmed with a code sent to that address. There are no passwords. Members then enter an invite code to add a competition to their dashboard, which shows its stage, the next brief release or round, their matches and organiser notices.
 - Sign in and select **Host a competition** to create a private workspace with your first event. **Review slots** lets you adjust the initial time. Choose **List competition**, add eligibility details, and decide whether to open registration. **Manage listing** lets you update or remove it.
-- Students can search by host or event, filter by format and attendance, save bookmarks on their device, and register from a listing. Share the public listing URL with students. Keep personalised pack links private.
-- Select **Open demo workspace** in the local directory to try a populated competition. Sample cards appear only in an empty local directory. Local accounts use synthetic data. No email is sent locally, so the sign-in code appears below the code field.
+- Students can browse upcoming competitions, save bookmarks on their device, and register from a listing. Search and filters appear once more than six are listed. Share the public listing URL with students. Keep personalised pack links private.
+- Select **Open demo** on the local start page to try a populated competition. Sample listings appear only in an empty local directory. Local accounts use synthetic data. No email is sent locally, so the sign-in code appears below the code field.
 - See the [organiser guide](docs/PILOT.md) and [Cloudflare deployment guide](docs/CLOUDFLARE.md) for private staff links, hosted verification and deployment requirements. Use a fresh data store and encryption key for hosted use.
 
 ## Try a meeting

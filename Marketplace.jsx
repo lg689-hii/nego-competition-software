@@ -2,19 +2,13 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   CalendarDays,
-  ChevronDown,
-  Compass,
   Bookmark,
   MapPin,
-  Plus,
-  Search,
   X,
   Users,
-  Building2,
   Check,
   Link as LinkIcon,
 } from "lucide-react";
-import { Campus, Crest } from "./MarketArt";
 import "./market.css";
 import EmailAuth from "./Access";
 const formats = ["Negotiation", "Moot", "M&A"];
@@ -98,9 +92,6 @@ function Legacy({ request }) {
   }
   return (
     <>
-      <span className="mk-stamp">
-        <Building2 />
-      </span>
       <h2>Workspace key</h2>
       <p>Sign in to a managed workspace with its owner key.</p>
       <form onSubmit={submit}>
@@ -202,223 +193,157 @@ export default function Marketplace({ Brand, request }) {
     toggle(false);
   }
   const real = mine && !mine.sample;
+  const welcome = market && !signedIn;
+  // Search and filters only earn their place once the list is long.
+  const long = events.length > 6;
+  const Title = welcome ? "h2" : "h1";
   return (
-    <div className="market">
+    <div className="market front">
       <div className="market-top">
         <div className="market-width mk-bar">
           <a href="/" className="mk-brand">
             <Brand />
           </a>
-          <button
-            className={"mk-nav " + (!onlySaved ? "active" : "")}
-            onClick={clear}
-          >
-            <Compass size={17} />
-            Explore
-          </button>
-          <button
-            className={"mk-nav " + (onlySaved ? "active" : "")}
-            onClick={() => toggle(!onlySaved)}
-          >
-            <Bookmark size={17} />
-            Saved{saved.size > 0 ? " (" + saved.size + ")" : ""}
-          </button>
           <span style={{ flex: 1 }} />
-          {signedIn ? (
+          {signedIn && (
             <a className="mk-sign" href="/">
               My dashboard
             </a>
-          ) : (
-            !real && (
-              <button className="mk-sign" onClick={() => focusSignIn("")}>
-                Sign in
-              </button>
-            )
           )}
-          <button className="mk-primary" onClick={host}>
-            {real ? <Building2 size={17} /> : <Plus size={17} />}{" "}
+          <button className="mk-sign" onClick={host}>
             {real ? "My workspace" : "Host a competition"}
           </button>
         </div>
       </div>
-      <div className="market-width">
-        <div className={"mk-hero" + (market && !signedIn ? " with-auth" : "")}>
-          <Campus />
-          <div className="mk-lead">
-            {market && !signedIn ? (
-              <>
-                <h1>
-                  Every round,
-                  <br />
-                  <em>one dashboard.</em>
-                </h1>
-                <p>
-                  Sign in with your email, enter your invite code and follow
-                  each competition’s stage, brief releases, match times and
-                  organiser updates in one place.
-                </p>
-              </>
-            ) : (
-              <>
-                <h1>
-                  Find your next
-                  <br />
-                  <em>competition.</em>
-                </h1>
-                <p>
-                  Explore university negotiations, moots and M&amp;A challenges.
-                </p>
-              </>
-            )}
-            <div className="mk-search">
-              <Search size={20} />
-              <input
-                aria-label="Search competitions"
-                placeholder="Search competitions or universities"
-                value={query}
-                onChange={(ev) => search(ev.target.value)}
-              />
-              {query && (
-                <button aria-label="Clear search" onClick={() => search("")}>
-                  <X size={18} />
-                </button>
-              )}
-            </div>
-          </div>
-          {market && !signedIn && (
+      <main className="market-width">
+        {welcome && (
+          <section className="mk-welcome">
+            <h1>Every round, one dashboard.</h1>
             <EmailAuth key={intent} request={request} intent={intent} compact />
-          )}
-        </div>
-        <div className="mk-title">
-          <h2>
-            {onlySaved
-              ? "Saved competitions"
-              : samples
-                ? "Sample competitions"
-                : "Upcoming competitions"}
-          </h2>
-          {market?.demo && !real && (
-            <button className="mk-demo" onClick={() => enter(mine?.id)}>
-              Open demo workspace <ArrowRight size={16} />
-            </button>
-          )}
-        </div>
-        <div className="mk-filter">
-          <div>
-            {["All", ...formats].map((f) => (
-              <button
-                key={f}
-                aria-pressed={kind === f}
-                onClick={() => setKind(f)}
-              >
-                {f === "All" ? "All formats" : f}
-              </button>
-            ))}
-          </div>
-          <label>
-            <MapPin size={16} />
-            <select
-              aria-label="Attendance"
-              value={mode}
-              onChange={(ev) => filter(ev.target.value)}
-            >
-              <option value="">All locations</option>
-              <option>Online</option>
-              <option>In person</option>
-              <option>Hybrid</option>
-            </select>
-            <ChevronDown size={16} />
-          </label>
-        </div>
+          </section>
+        )}
         {error ? (
-          <div className="mk-blank" role="alert">
+          <div className="mk-quiet" role="alert">
             <p>Unable to load competitions.</p>
             <button onClick={() => location.reload()}>Retry</button>
           </div>
         ) : !market ? (
-          <div className="mk-blank">Loading competitions…</div>
-        ) : rows.length ? (
-          <div className="mk-grid">
-            {rows.map((r) => (
-              <article key={r.id}>
-                <button onClick={() => choose(r)} className="mk-card">
-                  <Crest format={r.format} />
-                  <div className="mk-details">
-                    <div className="mk-type">
-                      {r.format}
-                      <span>
-                        {r.example
-                          ? "Preview"
-                          : r.registration
-                            ? "Registration open"
-                            : "Registration closed"}
-                      </span>
-                    </div>
-                    <h3>{r.name}</h3>
-                    <p>{r.org}</p>
-                    <div className="mk-info">
-                      <CalendarDays size={16} />
-                      {date(r.start)}
-                      <MapPin size={16} />
-                      {r.mode}
-                    </div>
-                  </div>
-                </button>
-                <button
-                  className="mk-save"
-                  aria-label={(saved.has(r.id) ? "Unsave " : "Save ") + r.name}
-                  aria-pressed={saved.has(r.id)}
-                  onClick={() => bookmark(r.id)}
-                >
-                  <Bookmark
-                    size={18}
-                    fill={saved.has(r.id) ? "currentColor" : "none"}
-                  />
-                </button>
-              </article>
-            ))}
-          </div>
+          <p className="mk-quiet">Loading…</p>
         ) : (
-          <div className="mk-blank">
-            <Compass size={29} />
-            <h3>
-              {onlySaved
-                ? "No saved competitions here"
-                : events.length
-                  ? "No matching competitions"
-                  : "No upcoming listings yet"}
-            </h3>
-            <p>
-              {onlySaved
-                ? "Use the bookmark on an event to save it on this device."
-                : events.length
-                  ? "Try another name, format or location."
-                  : "Organising a competition? Sign in and host your event."}
-            </p>
-            <button
-              className="mk-primary"
-              onClick={onlySaved || events.length ? clear : host}
-            >
-              {onlySaved || events.length
-                ? "Show all competitions"
-                : "Host a competition"}
-            </button>
-          </div>
+          <section className={"mk-events" + (welcome ? "" : " alone")}>
+            <div className="mk-title">
+              <Title>
+                {onlySaved
+                  ? "Saved competitions"
+                  : samples
+                    ? "Sample competitions"
+                    : "Upcoming competitions"}
+              </Title>
+              {(saved.size > 0 || onlySaved) && (
+                <button
+                  aria-pressed={onlySaved}
+                  onClick={() => toggle(!onlySaved)}
+                >
+                  {onlySaved ? "Show all" : "Saved (" + saved.size + ")"}
+                </button>
+              )}
+              {market.demo && !real && (
+                <button onClick={() => enter(mine?.id)}>Open demo</button>
+              )}
+            </div>
+            {long && (
+              <div className="mk-filter">
+                <input
+                  type="search"
+                  aria-label="Search competitions"
+                  placeholder="Search"
+                  value={query}
+                  onChange={(ev) => search(ev.target.value)}
+                />
+                <select
+                  aria-label="Format"
+                  value={kind}
+                  onChange={(ev) => setKind(ev.target.value)}
+                >
+                  <option value="All">All formats</option>
+                  {formats.map((f) => (
+                    <option key={f}>{f}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Attendance"
+                  value={mode}
+                  onChange={(ev) => filter(ev.target.value)}
+                >
+                  <option value="">All locations</option>
+                  <option>Online</option>
+                  <option>In person</option>
+                  <option>Hybrid</option>
+                </select>
+              </div>
+            )}
+            {rows.length ? (
+              <ul>
+                {rows.map((r) => (
+                  <li key={r.id}>
+                    <button onClick={() => choose(r)} className="mk-row">
+                      <span>
+                        <b>{r.name}</b>
+                        <small>
+                          {r.org} · {r.format}
+                        </small>
+                      </span>
+                      <span>
+                        {date(r.start)}
+                        <small>
+                          {r.mode}
+                          {!r.example && !r.registration && " · Closed"}
+                        </small>
+                      </span>
+                    </button>
+                    <button
+                      className="mk-save"
+                      aria-label={
+                        (saved.has(r.id) ? "Unsave " : "Save ") + r.name
+                      }
+                      aria-pressed={saved.has(r.id)}
+                      onClick={() => bookmark(r.id)}
+                    >
+                      <Bookmark
+                        size={17}
+                        fill={saved.has(r.id) ? "currentColor" : "none"}
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="mk-quiet">
+                <p>
+                  {onlySaved
+                    ? "No saved competitions here."
+                    : events.length
+                      ? "No matching competitions."
+                      : "None listed yet."}
+                </p>
+                {(onlySaved || events.length > 0) && (
+                  <button onClick={clear}>Show all competitions</button>
+                )}
+              </div>
+            )}
+          </section>
         )}
         <div className="mk-foot">
-          <b>Negotiate!</b>
-          <span>University competition platform</span>
           <button onClick={() => move("privacy")}>Privacy &amp; access</button>
           {market?.legacy && (
             <button onClick={() => move("legacy")}>Use owner key</button>
           )}
         </div>
-      </div>
+      </main>
       {page && market && (
         <Dialog close={close}>
           {typeof page === "object" ? (
             <>
-              <Crest format={page.format} />
               <h2>{page.name}</h2>
               <p>
                 {page.org}

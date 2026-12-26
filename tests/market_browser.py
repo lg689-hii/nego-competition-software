@@ -65,7 +65,10 @@ with sync_playwright() as pw:
         host.get_by_text("Listed on Negotiate!", exact=True).wait_for()
         print("onboarding, scheduling and publication OK")
         guest.reload()
-        guest.get_by_label("Search competitions").fill(nonce)
+        # Search appears only once the list is long enough to need it.
+        guest.locator(".mk-title").wait_for()
+        if guest.get_by_label("Search competitions").count():
+            guest.get_by_label("Search competitions").fill(nonce)
         guest.get_by_text(title, exact=True).wait_for()
         click(guest, "Save " + title)
         guest.reload()

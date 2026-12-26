@@ -111,8 +111,8 @@ def audit(width, height, theme, out):
         page.locator(".mk-title").wait_for()
         record("Marketplace")
         page.get_by_role("button", name="Host a competition").first.click()
-        page.locator("dialog input").first.wait_for()
-        record("Host dialog")
+        page.get_by_role("heading", name="Sign in to host").wait_for()
+        record("Host sign-in")
 
         page.goto(BASE + "?demo=1")
         page.locator(".hero").wait_for()
